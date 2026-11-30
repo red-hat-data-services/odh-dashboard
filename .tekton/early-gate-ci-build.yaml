@@ -7,6 +7,7 @@ metadata:
   annotations:
     build.appstudio.redhat.com/commit_sha: '{{revision}}'
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
+    pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
     pipelinesascode.tekton.dev/on-cel-expression: |-
       konflux_cluster == "stone-prod-p02"
@@ -21,10 +22,14 @@ metadata:
   namespace: rhoai-tenant
 spec:
   params:
-  - name: git-url
-    value: '{{source_url}}'
-  - name: revision
+  - name: leader-pr-repo
+    value: '{{repo_owner}}/{{repo_name}}'
+  - name: leader-pr-number
+    value: '{{pull_request_number}}'
+  - name: leader-pr-commit
     value: '{{revision}}'
+  timeouts:
+    pipeline: 10h
   pipelineRef:
     resolver: git
     params:
@@ -37,7 +42,21 @@ spec:
   taskRunTemplate:
     serviceAccountName: build-pipeline-early-gate-ci
   workspaces:
-  - name: git-auth
+  - name: gate-data
+    volumeClaimTemplate:
+      spec:
+        accessModes:
+        - ReadWriteOnce
+        resources:
+          requests:
+            storage: 1Gi
+  - name: github-credentials
     secret:
-      secretName: '{{ git_auth_secret }}'
+      secretName: eg-github-token
+  - name: quay-credentials
+    secret:
+      secretName: quay-promotion-gates
+  - name: konflux-credentials
+    secret:
+      secretName: eg-konflux-read-token
 status: {}
