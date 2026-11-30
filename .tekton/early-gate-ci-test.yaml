@@ -21,13 +21,13 @@ metadata:
   namespace: rhoai-tenant
 spec:
   params:
-  - name: git-url
-    value: '{{source_url}}'
-  - name: revision
-    value: '{{revision}}'
+  - name: leader-pr-repo
+    value: '{{repo_owner}}/{{repo_name}}'
+  - name: leader-pr-number
+    value: '{{pull_request_number}}'
   timeouts:
-    pipeline: 6h
-    tasks: 5h
+    pipeline: 8h
+    tasks: 7h
   pipelineRef:
     resolver: git
     params:
@@ -40,7 +40,7 @@ spec:
   taskRunTemplate:
     serviceAccountName: build-pipeline-early-gate-build
   workspaces:
-  - name: git-auth
+  - name: github-credentials
     secret:
-      secretName: '{{ git_auth_secret }}'
+      secretName: eg-github-token
 status: {}
