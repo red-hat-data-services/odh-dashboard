@@ -9,8 +9,7 @@ metadata:
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/max-keep-runs: "3"
     pipelinesascode.tekton.dev/on-cel-expression: |-
-      konflux_cluster == "stone-prod-p02"
-      && event == "issue_comment"
+      event == "issue_comment"
       && body.comment.body.matches("^/early-gate-test$")
       && body.issue.labels.exists(l, l.name == "early-gate")
   labels:
@@ -25,6 +24,8 @@ spec:
     value: '{{repo_owner}}/{{repo_name}}'
   - name: leader-pr-number
     value: '{{pull_request_number}}'
+  - name: leader-pr-commit
+    value: '{{revision}}'
   timeouts:
     pipeline: 8h
     tasks: 7h
@@ -34,7 +35,7 @@ spec:
     - name: url
       value: https://github.com/red-hat-data-services/konflux-central.git
     - name: revision
-      value: 'main'
+      value: main
     - name: pathInRepo
       value: early-gate/early-gate-test-pipeline.yaml
   taskRunTemplate:
