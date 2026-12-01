@@ -4,6 +4,7 @@
 [issue]: https://github.com/opendatahub-io/odh-dashboard/issues/new/choose
 [definition of ready]: docs/definition-of-ready.md
 
+
 # Open Data Hub Dashboard
 
 [![codecov](https://codecov.io/gh/opendatahub-io/odh-dashboard/graph/badge.svg)](https://codecov.io/gh/opendatahub-io/odh-dashboard)
