@@ -1,5 +1,5 @@
 # Early-gate launcher for odh-dashboard (RHAI-50780).
-# /early-gate-build comment on a PR labeled early-gate -> gate build pipeline (operator + bundle + FBC).
+# /early-gate-build comment on a PR -> gate build pipeline (operator + bundle + FBC).
 # Long-term this should live in konflux-central (source of truth for PaC definitions) — RHAI-59943.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
@@ -9,7 +9,6 @@ metadata:
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    pipelinesascode.tekton.dev/on-event: "[issue_comment]"
     pipelinesascode.tekton.dev/on-comment: "(?m)^/early-gate(-build)?$"
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter

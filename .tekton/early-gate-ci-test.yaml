@@ -1,5 +1,5 @@
 # Early-gate test launcher for odh-dashboard (RHAI-50780).
-# /early-gate-test comment on a PR labeled early-gate -> gate test pipeline (Jenkins install + smoke tests).
+# /early-gate-test comment on a PR -> gate test pipeline (Jenkins install + smoke tests).
 # Long-term this should live in konflux-central (source of truth for PaC definitions) — RHAI-59943.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
@@ -8,10 +8,7 @@ metadata:
     build.appstudio.redhat.com/commit_sha: '{{revision}}'
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    pipelinesascode.tekton.dev/on-cel-expression: |-
-      event == "issue_comment"
-      && body.comment.body.matches("^/early-gate-test$")
-      && body.issue.labels.exists(l, l.name == "early-gate")
+    pipelinesascode.tekton.dev/on-comment: "^/early-gate-test$"
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter
     appstudio.openshift.io/component: early-gate-build
