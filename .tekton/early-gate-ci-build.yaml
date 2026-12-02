@@ -1,5 +1,7 @@
 # Early-gate launcher for odh-dashboard (RHAI-50780).
-# /early-gate-build comment on a PR labeled early-gate -> gate build pipeline (operator + bundle + FBC).
+# /early-gate-build comment on a PR -> gate build pipeline (operator + bundle + FBC).
+# NOTE: the early-gate label is NOT enforced here. PaC short-circuits on an on-comment
+# match, so neither on-cel-expression nor on-label is evaluated for comment events.
 # Long-term this should live in konflux-central (source of truth for PaC definitions) — RHAI-59943.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
@@ -9,7 +11,10 @@ metadata:
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    pipelinesascode.tekton.dev/on-event: "[issue_comment]"
+    # No on-event here: it is matched against the trigger *target*, which PaC
+    # hardcodes to "pull_request" for issue_comment events, so "[issue_comment]"
+    # never matches. It is also never reached, because an on-comment match
+    # short-circuits ahead of it. on-comment alone is what gates this run.
     pipelinesascode.tekton.dev/on-comment: "(?m)^/early-gate(-build)?$"
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter
