@@ -19,6 +19,15 @@ metadata:
   namespace: rhoai-tenant
 spec:
   params:
+  # The pipeline defaults this to "monitor", which reuses the GAP monitor's
+  # revision-bound state written by the monitor into the Leader branch. This
+  # pilot has no GAP monitor run, so monitor mode aborts in generate-snapshot
+  # ("Leader must identify exactly one promotion state.json"). Use the
+  # standalone source instead: read current-head Konflux check runs.
+  - name: build-status-source
+    value: "github"
+  - name: gate-mode
+    value: "standalone"
   - name: leader-pr-repo
     value: '{{repo_owner}}/{{repo_name}}'
   - name: leader-pr-number
