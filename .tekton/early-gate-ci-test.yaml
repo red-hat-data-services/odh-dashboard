@@ -15,6 +15,7 @@ metadata:
     # annotation evaluated on that path. (The CEL `event` variable is the trigger
     # *target*, which PaC hardcodes to "pull_request" for issue_comment events, so
     # `event == "issue_comment"` could never be true either.)
+    pipelinesascode.tekton.dev/on-event: "[issue_comment]"
     pipelinesascode.tekton.dev/on-comment: "(?m)^/early-gate-test$"
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter
@@ -30,6 +31,11 @@ spec:
     value: '{{pull_request_number}}'
   - name: leader-pr-commit
     value: '{{revision}}'
+  # Matches the canonical launcher in konflux-central
+  # (early-gate/pipeline-runs/early-gate-ci-test.yaml). The test pipeline
+  # declares rhoai-version with an empty default, so it has to be supplied here.
+  - name: rhoai-version
+    value: rhoai-3.7-ea.1
   timeouts:
     pipeline: 8h
     tasks: 7h
