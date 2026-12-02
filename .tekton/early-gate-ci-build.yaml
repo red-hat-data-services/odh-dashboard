@@ -9,7 +9,8 @@ metadata:
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    pipelinesascode.tekton.dev/on-cel-expression: konflux_cluster == "stone-prod-p02" && event == "issue_comment"
+    pipelinesascode.tekton.dev/on-event: "[issue_comment]"
+    pipelinesascode.tekton.dev/on-comment: "(?m)^/early-gate(-build)?$"
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter
     appstudio.openshift.io/component: early-gate-build
