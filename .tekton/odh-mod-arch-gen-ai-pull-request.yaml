@@ -7,10 +7,11 @@ metadata:
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     build.appstudio.redhat.com/pull_request_number: "{{pull_request_number}}"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    pipelinesascode.tekton.dev/on-comment: "^/build-konflux-gen-ai"
-    pipelinesascode.tekton.dev/on-label: "[kfbuild-all, kfbuild-gen-ai]"
     pipelinesascode.tekton.dev/on-target-branch: "[{{target_branch}}]"
-    pipelinesascode.tekton.dev/on-event: "[pull_request]"
+    pipelinesascode.tekton.dev/on-cel-expression: |-
+      konflux_cluster == "stone-prod-p01"
+      && (event == "pull_request" || event == "issue_comment")
+      && (files.all.exists(p, ! p.matches('^\\.tekton/')) || ".tekton/odh-mod-arch-gen-ai-pull-request.yaml".pathChanged())
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
   labels:
     appstudio.openshift.io/application: automation
@@ -38,8 +39,6 @@ spec:
   - name: build-platforms
     value:
     - linux/x86_64
-    - linux/ppc64le
-    - linux/s390x
     - linux-m2xlarge/arm64
   - name: image-expires-after
     value: 5d
@@ -66,6 +65,17 @@ spec:
       value: pipelines/multi-arch-container-build.yaml
   taskRunTemplate:
     serviceAccountName: build-pipeline-pull-request-pipelines
+  taskRunSpecs:
+  - pipelineTaskName: rpms-signature-scan
+    stepSpecs:
+    - name: rpms-signature-scan
+      computeResources:
+        requests:
+          cpu: "500m"
+          memory: "1Gi"
+        limits:
+          cpu: "500m"
+          memory: "1Gi"
   workspaces:
   - name: git-auth
     secret:

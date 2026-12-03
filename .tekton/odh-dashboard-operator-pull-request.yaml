@@ -7,9 +7,11 @@ metadata:
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    pipelinesascode.tekton.dev/on-event: '[pull_request]'
-    pipelinesascode.tekton.dev/on-comment: '^/build-konflux'
     pipelinesascode.tekton.dev/on-target-branch: '[{{target_branch}}]'
+    pipelinesascode.tekton.dev/on-cel-expression: |-
+      konflux_cluster == "stone-prod-p01"
+      && (event == "pull_request" || event == "issue_comment")
+      && (files.all.exists(p, ! p.matches('^\\.tekton/')) || ".tekton/odh-dashboard-operator-pull-request.yaml".pathChanged())
   labels:
     appstudio.openshift.io/application: automation
     appstudio.openshift.io/component: pull-request-pipelines-odh-dashboard-operator
@@ -42,8 +44,6 @@ spec:
     value:
     - linux/x86_64
     - linux-m2xlarge/arm64
-    - linux/ppc64le
-    - linux/s390x
   pipelineRef:
     params:
     - name: url
@@ -60,6 +60,17 @@ spec:
       - name: redhat-appstudio-staginguser-pull-secret
   timeouts:
     pipeline: 8h
+  taskRunSpecs:
+  - pipelineTaskName: rpms-signature-scan
+    stepSpecs:
+    - name: rpms-signature-scan
+      computeResources:
+        requests:
+          cpu: "500m"
+          memory: "1Gi"
+        limits:
+          cpu: "500m"
+          memory: "1Gi"
   workspaces:
   - name: git-auth
     secret:
