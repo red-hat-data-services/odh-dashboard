@@ -1,5 +1,7 @@
 # Early-gate launcher for odh-dashboard (RHAI-50780).
-# /early-gate-build comment on a PR labeled early-gate -> gate build pipeline (operator + bundle + FBC).
+# /early-gate-build comment on a PR -> gate build pipeline (operator + bundle + FBC).
+# NOTE: the early-gate label is NOT enforced here. PaC short-circuits on an on-comment
+# match, so neither on-cel-expression nor on-label is evaluated for comment events.
 # Long-term this should live in konflux-central (source of truth for PaC definitions) — RHAI-59943.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
@@ -9,10 +11,8 @@ metadata:
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/cancel-in-progress: "true"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    pipelinesascode.tekton.dev/on-cel-expression: |-
-      event == "issue_comment"
-      && body.comment.body.matches("^/early-gate(-build)?$")
-      && body.issue.labels.exists(l, l.name == "early-gate")
+    pipelinesascode.tekton.dev/on-event: "[issue_comment]"
+    pipelinesascode.tekton.dev/on-comment: "(?m)^/early-gate(-build)?$"
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter
     appstudio.openshift.io/component: early-gate-build
@@ -27,6 +27,13 @@ spec:
     value: '{{pull_request_number}}'
   - name: leader-pr-commit
     value: '{{revision}}'
+  # Deliberately diverges from the canonical build launcher in konflux-central,
+  # which omits rhoai-version so early-gate-component-pipeline.yaml discovers
+  # the highest downstream rhoai-X.Y. This repo's Konflux component is pinned to
+  # rhoai-v3-7-ea-1, so auto-discovery resolving past 3.7 would gate the wrong
+  # stream. Pin it explicitly and keep it in step with the test launcher.
+  - name: rhoai-version
+    value: rhoai-3.7-ea.1
   timeouts:
     pipeline: 10h
   pipelineRef:

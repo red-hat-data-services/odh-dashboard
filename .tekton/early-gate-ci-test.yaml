@@ -1,5 +1,7 @@
 # Early-gate test launcher for odh-dashboard (RHAI-50780).
-# /early-gate-test comment on a PR labeled early-gate -> gate test pipeline (Jenkins install + smoke tests).
+# /early-gate-test comment on a PR -> gate test pipeline (Jenkins install + smoke tests).
+# NOTE: the early-gate label is NOT enforced here. PaC short-circuits on an on-comment
+# match, so neither on-cel-expression nor on-label is evaluated for comment events.
 # Long-term this should live in konflux-central (source of truth for PaC definitions) — RHAI-59943.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
@@ -8,10 +10,13 @@ metadata:
     build.appstudio.redhat.com/commit_sha: '{{revision}}'
     build.appstudio.redhat.com/target_branch: '{{target_branch}}'
     pipelinesascode.tekton.dev/max-keep-runs: "3"
-    pipelinesascode.tekton.dev/on-cel-expression: |-
-      event == "issue_comment"
-      && body.comment.body.matches("^/early-gate-test$")
-      && body.issue.labels.exists(l, l.name == "early-gate")
+    # A non-GitOps comment is dispatched by PaC as the "no-ops-comment" event type,
+    # and the matcher skips on-cel-expression entirely for it; on-comment is the only
+    # annotation evaluated on that path. (The CEL `event` variable is the trigger
+    # *target*, which PaC hardcodes to "pull_request" for issue_comment events, so
+    # `event == "issue_comment"` could never be true either.)
+    pipelinesascode.tekton.dev/on-event: "[issue_comment]"
+    pipelinesascode.tekton.dev/on-comment: "(?m)^/early-gate-test$"
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter
     appstudio.openshift.io/component: early-gate-build
@@ -26,6 +31,11 @@ spec:
     value: '{{pull_request_number}}'
   - name: leader-pr-commit
     value: '{{revision}}'
+  # Matches the canonical launcher in konflux-central
+  # (early-gate/pipeline-runs/early-gate-ci-test.yaml). The test pipeline
+  # declares rhoai-version with an empty default, so it has to be supplied here.
+  - name: rhoai-version
+    value: rhoai-3.7-ea.1
   timeouts:
     pipeline: 8h
     tasks: 7h
