@@ -1,5 +1,5 @@
 # Multi-stage RHOAI Konflux Dockerfile for the RHAII dashboard distribution.
-# Build from the repository root:
+# Build from the repository root with Hermeto-prefetched dependencies:
 #   docker build --file ./Dockerfile.konflux.rhaii-dashboard .
 
 ARG NODE_BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22:9.8@sha256:18efae02a19cdfbda303ff98d096cfcc2e123f300aff146e7dab1e75b9116dec
@@ -12,8 +12,12 @@ FROM --platform=$BUILDPLATFORM ${NODE_BASE_IMAGE} AS ui-builder
 
 WORKDIR /usr/src/workspace
 
-# Hermeto rewrites .npmrc to point pnpm at its prefetched, offline tarball mirror.
+# Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
 COPY --chown=default:root prefetch/pnpm/package.json prefetch/pnpm/package-lock.json ./prefetch/pnpm/
+
+### Workspace setup
+# Copy root workspace manifest and lockfile for pnpm workspace resolution
+# Hermeto rewrites .npmrc to point pnpm at its prefetched, offline tarball mirror.
 COPY --chown=default:root package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY --chown=default:root patches ./patches/
 
