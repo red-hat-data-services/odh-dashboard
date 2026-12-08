@@ -94,6 +94,7 @@ ARG UI_SOURCE_CODE
 WORKDIR /
 COPY --from=bff-builder /usr/src/app/bff ./
 COPY --from=ui-builder /usr/src/workspace/${UI_SOURCE_CODE}/dist ./static/
+RUN update-crypto-policies --set DEFAULT:PQ --no-reload
 USER 65532:65532
 
 # Expose port 8080
@@ -105,8 +106,6 @@ LABEL com.redhat.component="odh-mod-arch-ai-safety-container" \
       name="managed-open-data-hub/odh-mod-arch-ai-safety-rhel9" \
       description="odh-mod-arch-ai-safety" \
       summary="odh-mod-arch-ai-safety" \
-      maintainer="['managed-open-data-hub@redhat.com']" \
-      io.openshift.expose-services="" \
       io.k8s.display-name="odh-mod-arch-ai-safety" \
       io.k8s.description="odh-mod-arch-ai-safety" \
       com.redhat.license_terms="https://www.redhat.com/licenses/Red_Hat_Standard_EULA_20191108.pdf"
