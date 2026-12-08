@@ -257,6 +257,8 @@
       "brace-expansion": "2.1.7"
     },
     "handlebars": "4.7.10",
-    "proxy-addr": "2.0.8"
+    "proxy-addr": "2.0.8",
+    "immutable@^3.0.0": "3.8.4",
+    "immutable@^5.0.0": ">=5.1.8"
   }
 }
