@@ -1,6 +1,5 @@
 apiVersion: tekton.dev/v1
 kind: PipelineRun
-# konflux build manual retrigger - 2026-08-12 17:56:09
 metadata:
   annotations:
     build.appstudio.openshift.io/repo: https://github.com/red-hat-data-services/odh-dashboard?rev={{revision}}
@@ -9,13 +8,11 @@ metadata:
     pipelinesascode.tekton.dev/cancel-in-progress: "false"
     pipelinesascode.tekton.dev/max-keep-runs: "3"
     build.appstudio.openshift.io/build-nudge-files: "build/operator-nudging.yaml"
-    pipelinesascode.tekton.dev/on-cel-expression: |
+    pipelinesascode.tekton.dev/on-cel-expression: |-
       konflux_cluster == "stone-prod-p02"
       && event == "push"
       && target_branch == "rhoai-3.7-ea.1"
-      && ( "packages/ai-safety/**".pathChanged() || "prefetch/pnpm/**".pathChanged() 
-        || ".tekton/odh-mod-arch-ai-safety-v3-7-ea-1-push.yaml".pathChanged()
-        || "Dockerfile.konflux.ai-safety".pathChanged() )
+      && (files.all.exists(p, ! p.matches('^\\.tekton/')) || ".tekton/odh-mod-arch-ai-safety-v3-7-ea-1-push.yaml".pathChanged())
   labels:
     appstudio.openshift.io/application: rhoai-v3-7-ea-1
     appstudio.openshift.io/component: odh-mod-arch-ai-safety-v3-7-ea-1
@@ -23,9 +20,6 @@ metadata:
   name: odh-mod-arch-ai-safety-v3-7-ea-1-on-push
   namespace: rhoai-tenant
 spec:
-  timeouts:
-    tasks: 2h
-    pipeline: 4h
   params:
   - name: git-url
     value: '{{source_url}}'
@@ -36,16 +30,17 @@ spec:
     - '{{target_branch}}-{{revision}}'
   - name: output-image
     value: quay.io/rhoai/odh-mod-arch-ai-safety-rhel9:{{target_branch}}
-  - name: rhoai-version
-    value: "3.7.0-ea.1"
   - name: dockerfile
     value: Dockerfile.konflux.ai-safety
   - name: path-context
     value: .
   - name: hermetic
     value: true
+  - name: rhoai-version
+    value: "3.7.0-ea.1"
   - name: prefetch-input
-    value: '[{"path":".","type":"pnpm"},{"path":"prefetch/pnpm","type":"npm"},{"path":"packages/ai-safety/bff","type":"gomod"}]'
+    value: |
+      [{"type": "npm", "path": "."}]
   - name: build-source-image
     value: true
   - name: build-image-index
@@ -65,12 +60,6 @@ spec:
       value: '{{ target_branch }}'
     - name: pathInRepo
       value: pipelines/multi-arch-container-build.yaml
-  taskRunTemplate:
-    serviceAccountName: build-pipeline-odh-mod-arch-ai-safety-v3-7-ea-1
-  workspaces:
-  - name: git-auth
-    secret:
-      secretName: '{{ git_auth_secret }}'
   taskRunSpecs:
   - pipelineTaskName: rpms-signature-scan
     stepSpecs:
@@ -82,5 +71,9 @@ spec:
         limits:
           cpu: "500m"
           memory: "1Gi"
-status: {}
-#restart
+  taskRunTemplate:
+    serviceAccountName: build-pipeline-odh-mod-arch-ai-safety-v3-7-ea-1
+  workspaces:
+  - name: git-auth
+    secret:
+      secretName: '{{ git_auth_secret }}'
