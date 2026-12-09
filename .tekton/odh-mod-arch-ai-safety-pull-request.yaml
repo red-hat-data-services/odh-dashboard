@@ -11,7 +11,7 @@ metadata:
     pipelinesascode.tekton.dev/on-cel-expression: |-
       konflux_cluster == "stone-prod-p01"
       && (event == "pull_request" || event == "issue_comment")
-      && (files.all.exists(p, ! p.matches('^\\.tekton/')) || ".tekton/odh-mod-arch-ai-safety-pull-request.yaml".pathChanged())
+      && ("packages/ai-safety/**".pathChanged() || "prefetch/pnpm/**".pathChanged() || ".tekton/odh-mod-arch-ai-safety-pull-request.yaml".pathChanged() || "Dockerfile.konflux.ai-safety".pathChanged() || "rpms.in.yaml".pathChanged() || "rpms.lock.yaml".pathChanged() || "ubi.repo".pathChanged())
   labels:
     appstudio.openshift.io/application: rhoai-v3-7-ea-1
     appstudio.openshift.io/component: odh-mod-arch-ai-safety-v3-7-ea-1
@@ -43,8 +43,7 @@ spec:
   - name: rhoai-version
     value: "3.7.0-ea.1"
   - name: prefetch-input
-    value: |
-      [{"type": "npm", "path": "."}]
+    value: '[{"path":".","type":"pnpm"},{"path":"prefetch/pnpm","type":"npm"},{"path":"packages/ai-safety/bff","type":"gomod"},{"path":".","type":"rpm"}]'
   - name: build-source-image
     value: true
   - name: build-image-index
