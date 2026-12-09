@@ -1,0 +1,14 @@
+PATCH INFO — Binary file conflict
+==================================
+UPSTREAM COMMIT: 64f1a34b7030cdbc56fe1d3d0ea0514a1760244a
+COMMIT MESSAGE: chore(deps): update Go and frontend dependencies (#3488)
+FILE: bff/go.mod
+WORKSPACE: packages/model-registry
+PACKAGE: @odh-dashboard/model-registry
+
+This file is binary and cannot have conflict markers embedded.
+The patch content has been saved to: bff/go.mod.patch
+Review the patch and apply changes manually.
+
+For more details, view the upstream commit at:
+  https://github.com/kubeflow/model-registry/commit/64f1a34b7030cdbc56fe1d3d0ea0514a1760244a
