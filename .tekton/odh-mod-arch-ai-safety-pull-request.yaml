@@ -78,3 +78,5 @@ spec:
   - name: git-auth
     secret:
       secretName: '{{ git_auth_secret }}'
+
+# Temporary RHAI-48994 P01 build verification.
