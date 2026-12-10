@@ -1,3 +1,4 @@
+# RHAI-48994: odh-mod-arch-ai-safety push — hermetic pnpm, gomod, and rpm prefetch.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
