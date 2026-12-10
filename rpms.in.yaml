@@ -1,3 +1,4 @@
+# Hermetic RPM prefetch for Dockerfile.konflux.ai-safety final stage (RHAI-48994).
 packages:
   - crypto-policies-scripts
 contentOrigin:
