@@ -443,10 +443,11 @@ run_host_adapters() {
     exit 1
   fi
 
-  # Capture images attached to the PR body and issue comments while the
-  # adapters run. Only GitHub attachment hosts are fetched; host_files stages
-  # the manifest and tarball. The script fails open and keeps REVIEW_TOKEN on
-  # the host.
+  # Capture images attached to the PR body while the adapters run. Issue
+  # comments are deliberately not captured: review evidence must come from the
+  # PR body the author wrote, not from later discussion. Only GitHub
+  # attachment hosts are fetched; host_files stages the manifest and tarball.
+  # The script fails open and keeps REVIEW_TOKEN on the host.
   if [[ -f "${_SCRIPT_DIR}/fetch-pr-images.sh" ]]; then
     image_log="$(mktemp)"
     (
@@ -665,11 +666,16 @@ run_self_test() {
     mutate '(.dimensions[] | select(.output | startswith("signal:"))) |= del(.result_fields)'; if check; then exit 1; fi
     # The exemption is for cli-adapter rows only.
     mutate '.dimensions[0].categories += ["coderabbit"]'; if check; then exit 1; fi
+    # checks[] ids are host contract: canonical, unique, and never a producer id.
+    mutate '.dimensions |= map(if .id == "test-impact-review" then .checks[0].id = " test-impact-automation" else . end)'; if check; then exit 1; fi
+    mutate '.dimensions |= map(if .id == "test-impact-review" then .checks[0].id = "test-impact-automation\n" else . end)'; if check; then exit 1; fi
+    mutate '.dimensions |= map(if .id == "pr-description-review" then .checks[0].id = "test-impact-automation" else . end)'; if check; then exit 1; fi
+    mutate '.dimensions |= map(if .id == "test-impact-review" then .checks[0].id = "correctness" else . end)'; if check; then exit 1; fi
     true
   ); then
-    pass "dimension registry rejects malformed rows and non-stock categories"
+    pass "dimension registry rejects malformed rows, non-stock categories and non-canonical check ids"
   else
-    flunk "dimension registry accepted a malformed row or a non-stock category"
+    flunk "dimension registry accepted a malformed row, non-stock category or non-canonical check id"
   fi
   rm -rf "${temp_dir}"
 

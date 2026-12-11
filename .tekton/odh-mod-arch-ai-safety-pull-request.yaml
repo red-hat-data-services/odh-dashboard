@@ -2,6 +2,7 @@ apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
   annotations:
+    rhoai.redhat.com/managed-by: red-hat-data-services/konflux-central
     build.appstudio.openshift.io/repo: https://github.com/red-hat-data-services/odh-dashboard?rev={{revision}}
     build.appstudio.redhat.com/commit_sha: '{{revision}}'
     build.appstudio.redhat.com/pull_request_number: '{{pull_request_number}}'
@@ -11,7 +12,7 @@ metadata:
     pipelinesascode.tekton.dev/on-cel-expression: |-
       konflux_cluster == "stone-prod-p01"
       && (event == "pull_request" || event == "issue_comment")
-      && ("packages/ai-safety/**".pathChanged() || "prefetch/pnpm/**".pathChanged() || ".tekton/odh-mod-arch-ai-safety-pull-request.yaml".pathChanged() || "Dockerfile.konflux.ai-safety".pathChanged() || "rpms.in.yaml".pathChanged() || "rpms.lock.yaml".pathChanged() || "ubi.repo".pathChanged())
+      && ("packages/ai-safety/**".pathChanged() || "prefetch/pnpm/**".pathChanged() || ".tekton/odh-mod-arch-ai-safety-pull-request.yaml".pathChanged() || "Dockerfile.konflux.ai-safety".pathChanged())
   labels:
     appstudio.openshift.io/application: rhoai-v3-7-ea-1
     appstudio.openshift.io/component: odh-mod-arch-ai-safety-v3-7-ea-1
@@ -43,7 +44,7 @@ spec:
   - name: rhoai-version
     value: "3.7.0-ea.1"
   - name: prefetch-input
-    value: '[{"path":".","type":"pnpm"},{"path":"prefetch/pnpm","type":"npm"},{"path":"packages/ai-safety/bff","type":"gomod"},{"path":".","type":"rpm"}]'
+    value: '[{"path":".","type":"pnpm"},{"path":"prefetch/pnpm","type":"npm"},{"path":"packages/ai-safety/bff","type":"gomod"}]'
   - name: build-source-image
     value: true
   - name: build-image-index
