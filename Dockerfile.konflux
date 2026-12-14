@@ -41,7 +41,7 @@ RUN pnpm run build
 USER 0
 RUN update-crypto-policies --set DEFAULT:PQ --no-reload
 
-FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:9.8@sha256:7c28182428503c3e98be630ac8d8c6582c39bb7d4bce34bb862de0cee0f00b25 AS runtime
+FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:9.9@sha256:7c874c530796d2ddad50fb52ca9288a0f08bdfa630fe0e8e6df3f775f94cbdfd AS runtime
 
 COPY --from=builder /etc/crypto-policies /etc/crypto-policies
 
