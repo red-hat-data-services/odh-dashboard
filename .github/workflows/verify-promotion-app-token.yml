@@ -1,0 +1,67 @@
+---
+# Pinned action SHAs cannot be wrapped.
+# yamllint disable rule:line-length
+#
+# Smoke test for the rhoai-dashboard-sync-main GitHub App credentials
+# (RHAI-152046).
+#
+# The real promotion GH action will use actions/create-github-app-token with
+# PROMOTION_APP_PRIVATE_KEY and the App's public Client ID. This test proves
+# those creds work before we create that.
+#
+# Delete this file once the promotion workflow exists.
+name: Verify promotion GitHub App credentials
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches:
+      - RHAI-152046-verify-promotion-app-token
+  workflow_dispatch:
+
+concurrency:
+  group: verify-promotion-app-token
+  cancel-in-progress: false
+
+permissions: {}  # authenticated by the GitHub App token, not GITHUB_TOKEN
+
+jobs:
+  verify:
+    name: Mint an installation token and call the GitHub API
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Create GitHub App token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3
+        id: app-token
+        with:
+          # The Client ID is not a secret. It belongs to
+          # https://github.com/apps/rhoai-dashboard-sync-main
+          client-id: Iv23liImcJTf2WpbgI7C
+          private-key: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
+          # The App is installed on odh-dashboard only.
+          owner: ${{ github.repository_owner }}
+          repositories: odh-dashboard
+
+      - name: Say hello as the App
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+
+          echo "Hello from ${GH_APP_SLUG}!"
+          gh auth status
+
+          echo "--- read a file to prove contents access:"
+          gh api "repos/${GITHUB_REPOSITORY}/contents/README.md" \
+            --jq '.name + " (" + (.size | tostring) + " bytes)"'
+
+          # Prove contents:write by creating and deleting a temporary branch
+          # with the token.
+          echo "--- create and delete a branch to prove contents write access:"
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}" --jq '.sha')
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f "ref=refs/heads/app-token-write-test-${GITHUB_RUN_ID}" -f "sha=${sha}" >/dev/null
+          gh api -X DELETE \
+            "repos/${GITHUB_REPOSITORY}/git/refs/heads/app-token-write-test-${GITHUB_RUN_ID}"
+          echo "branch created and deleted successfully"
