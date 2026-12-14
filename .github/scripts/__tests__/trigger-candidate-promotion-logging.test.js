@@ -11,7 +11,7 @@ const SCRIPT = path.join(__dirname, '..', 'trigger-candidate-promotion.sh');
 const SCRIPT_TEXT = fs.readFileSync(SCRIPT, 'utf8');
 const FBC =
   'quay.io/rhoai/rhoai-fbc-fragment@sha256:62eb1800304d335139fc32f5e08b12020e72a67323152f83b5e4778bf29426c8';
-const JENKINS_HOST = 'jenkins.internal.example';
+const JENKINS_HOST = 'ci.example.invalid';
 const JENKINS_URL = `https://${JENKINS_HOST}`;
 const USER = 'ci-bot';
 const TOKEN = 'supersecret-token-value';
@@ -60,7 +60,7 @@ function runScript(extraEnv = {}) {
       JENKINS_URL,
       JENKINS_USER: USER,
       JENKINS_API_TOKEN: TOKEN,
-      CORRELATION_ID: 'https://github.com/org/repo/pull/1@abc123',
+      CORRELATION_ID: 'rhai-151895-pr1-abc123',
       GITHUB_OUTPUT: githubOutput,
       STUB_URL_LOG: urlLog,
       STUB_FAIL: '0',

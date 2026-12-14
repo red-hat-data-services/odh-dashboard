@@ -290,8 +290,7 @@ async function run({ github, context, core }) {
         PR_MARKER,
         `Automated promotion PR: \`${source}\` → \`${target}\`.`,
         '',
-        'Tracking: [RHAI-151893](https://redhat.atlassian.net/browse/RHAI-151893) · ' +
-          '[RHAI-151895](https://redhat.atlassian.net/browse/RHAI-151895)',
+        'Tracking: RHAI-151893 · RHAI-151895',
         '',
         'The promoter workflow waits for this PR’s Konflux builds, then posts `/early-gate-build`.',
         'The resulting FBC fragment digest feeds `components/dashboard/candidate-promotion`.',

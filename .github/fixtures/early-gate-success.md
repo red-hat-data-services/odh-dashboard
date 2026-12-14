@@ -11,15 +11,15 @@ FBC_IMAGE_REF_BY_DIGEST=quay.io/rhoai/rhoai-fbc-fragment@sha256:62eb1800304d3351
 | **Status** | :white_check_mark: SUCCESS |
 | **RHOAI Version** | `3.7-ea.1` |
 | **Ephemeral branch** | `eg-2935-5786bee2-f409-44b0-ae36-5a21481dbe6a` _(deleted when the run finished)_ |
-| **PipelineRun** | [`early-gate-ci-build-2gq54`](https://konflux-ui.apps.stone-prod-p02.hjvn.p1.openshiftapps.com/ns/rhoai-tenant/pipelinerun/early-gate-ci-build-2gq54) |
+| **PipelineRun** | `early-gate-ci-build-2gq54` |
 
 **Artifacts**
 
 | Block | Repository | Tag | Digest | Verified |
 |-------|------------|-----|--------|----------|
-| 1 · Operator | `quay.io/rhoai/odh-rhel9-operator` | [`eg-2935-5786bee2`](https://github.com/red-hat-data-services/rhods-operator/tree/eg-2935-5786bee2-f409-44b0-ae36-5a21481dbe6a) | `sha256:217dd04ba925e210c78d214943b1166684cb8e70820058085c80466ba8d1eed0` | :white_check_mark: |
-| 2 · Bundle | `quay.io/rhoai/odh-operator-bundle` | [`eg-bundle-2935-5786bee2`](https://github.com/red-hat-data-services/RHOAI-Build-Config/tree/eg-bundle-2935-5786bee2-f409-44b0-ae36-5a21481dbe6a) | `sha256:e847c2fed63241387c8563638dcc1229c471f894fc9e46b1d8d8dddf72d34afb` | :white_check_mark: |
-| 3 · FBC | `quay.io/rhoai/rhoai-fbc-fragment` | [`eg-fbc-2935-5786bee2`](https://github.com/red-hat-data-services/RHOAI-Build-Config/tree/eg-fbc-2935-5786bee2-f409-44b0-ae36-5a21481dbe6a) | `sha256:62eb1800304d335139fc32f5e08b12020e72a67323152f83b5e4778bf29426c8` | :white_check_mark: |
+| 1 · Operator | `quay.io/rhoai/odh-rhel9-operator` | `eg-2935-5786bee2` | `sha256:217dd04ba925e210c78d214943b1166684cb8e70820058085c80466ba8d1eed0` | :white_check_mark: |
+| 2 · Bundle | `quay.io/rhoai/odh-operator-bundle` | `eg-bundle-2935-5786bee2` | `sha256:e847c2fed63241387c8563638dcc1229c471f894fc9e46b1d8d8dddf72d34afb` | :white_check_mark: |
+| 3 · FBC | `quay.io/rhoai/rhoai-fbc-fragment` | `eg-fbc-2935-5786bee2` | `sha256:62eb1800304d335139fc32f5e08b12020e72a67323152f83b5e4778bf29426c8` | :white_check_mark: |
 
 A passing operator verdict means the bundle CSV contains the operator digest produced by Block 1; it does not validate the operator image itself.
 
@@ -35,7 +35,7 @@ quay.io/rhoai/rhoai-fbc-fragment@sha256:62eb1800304d335139fc32f5e08b12020e72a673
 
 Install the catalog from the Block 3 image (regenerated from `catalog/v4.19/rhods-operator/catalog.yaml`).
 
-[Operator build](https://konflux-ui.apps.stone-prod-p02.hjvn.p1.openshiftapps.com/ns/rhoai-tenant/pipelinerun/rhods-operator-eg-on-push-lxgrk) · [Bundle build](https://konflux-ui.apps.stone-prod-p02.hjvn.p1.openshiftapps.com/ns/rhoai-tenant/pipelinerun/rhods-operator-bundle-eg-on-push-757w8) · [FBC build](https://konflux-ui.apps.stone-prod-p02.hjvn.p1.openshiftapps.com/ns/rhoai-tenant/pipelinerun/rhoai-fbc-fragment-eg-on-push-5v7g9)
+Operator build `rhods-operator-eg-on-push-lxgrk` · Bundle build `rhods-operator-bundle-eg-on-push-757w8` · FBC build `rhoai-fbc-fragment-eg-on-push-5v7g9`
 
 ---
 

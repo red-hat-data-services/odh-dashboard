@@ -146,7 +146,7 @@ test('decide stays idempotent for green and in-flight gates', () => {
 test('receipt markers block duplicates without wedging on failures', () => {
   const sha = GATE_SHA;
   const queued = {
-    body: markerBody({ state: 'queued', prNumber: 42, sha, correlationId: 'c', odsBuildUrl: FBC, queueUrl: 'https://q' }),
+    body: markerBody({ state: 'queued', prNumber: 42, sha, correlationId: 'c', odsBuildUrl: FBC }),
     created_at: new Date().toISOString(),
   };
   const comments = [queued];
