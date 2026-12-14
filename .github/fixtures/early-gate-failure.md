@@ -7,7 +7,7 @@ GAP_PR_COMMIT=2a6d34076ce92f2bb76c7b7e606120b73fba8e1c
 |-------|-------|
 | **Status** | :x: FAILED |
 | **Ephemeral branch** | `eg-2935-c997d933-1095-482d-9fd5-6b32826dd3f8` _(deleted when the run finished)_ |
-| **PipelineRun** | [`early-gate-ci-build-sg2wm`](https://konflux-ui.apps.stone-prod-p02.hjvn.p1.openshiftapps.com/ns/rhoai-tenant/pipelinerun/early-gate-ci-build-sg2wm) |
+| **PipelineRun** | `early-gate-ci-build-sg2wm` |
 
 **Blocks**
 
@@ -62,7 +62,7 @@ Source: snapshot admission checks for this Early Gate run.
 
 | Collaborator PR | Failing/Pending Build Pipelines | Blocked Images |
 |---|---|---|
-| [#2935](https://github.com/red-hat-data-services/odh-dashboard/pull/2935) | [odh-mod-arch-notebooks-v3-7](https://github.com/red-hat-data-services/odh-dashboard/runs/143256639763) | All images from this PR |
+| [#2935](https://github.com/red-hat-data-services/odh-dashboard/pull/2935) | `odh-mod-arch-notebooks-v3-7` | All images from this PR |
 
 No release-image substitution was permitted for these components.
 
