@@ -38,7 +38,8 @@ jobs:
       (github.event.issue.pull_request != null &&
        github.event.comment.user.login == 'rhods-ci-bot' &&
        contains(github.event.comment.body, 'early-gate-build-complete'))
-    # Jenkins is internal: github-hosted runners cannot reach jenkins.rh-ods.com.
+    # Jenkins is internal-only, so this must run on a self-hosted runner with
+    # network reachability. The base URL comes from the JENKINS_URL variable.
     runs-on: [self-hosted, itup]
     timeout-minutes: 20
     steps:
@@ -46,6 +47,7 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           sparse-checkout: .github/scripts
+          persist-credentials: false
 
       - name: Resolve gate artifact
         id: resolve
@@ -157,7 +159,7 @@ jobs:
         env:
           ODS_BUILD_URL: ${{ steps.resolve.outputs.ods_build_url }}
           CORRELATION_ID: ${{ steps.resolve.outputs.correlation_id }}
-          JENKINS_URL: ${{ vars.JENKINS_URL || 'https://jenkins.rh-ods.com' }}
+          JENKINS_URL: ${{ vars.JENKINS_URL }}
           JENKINS_JOB: ${{ vars.JENKINS_CANDIDATE_PROMOTION_JOB || 'components/dashboard/candidate-promotion' }}
           JENKINS_USER: ${{ secrets.JENKINS_USER }}
           JENKINS_API_TOKEN: ${{ secrets.JENKINS_API_TOKEN }}
@@ -173,7 +175,6 @@ jobs:
           CORRELATION_ID: ${{ steps.resolve.outputs.correlation_id }}
           ODS_BUILD_URL: ${{ steps.resolve.outputs.ods_build_url }}
           TRIGGER_OUTCOME: ${{ steps.trigger.outcome }}
-          QUEUE_URL: ${{ steps.trigger.outputs.queue_url }}
         with:
           script: |
             const { recordMarker } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/candidate-promotion-marker.js`);

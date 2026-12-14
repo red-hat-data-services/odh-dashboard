@@ -49,11 +49,23 @@ The job path only exists once the candidate-promotion Jenkins MR is merged and t
 
 ## Configuration
 
-Secrets: `PROMOTION_TOKEN` (recommended; a user PAT with write access, used for PR creation and the gate comment), `JENKINS_USER` and `JENKINS_API_TOKEN` (basic auth), or `JENKINS_TRIGGER_TOKEN` (job token).
+| Name | Kind | Required | Purpose |
+|---|---|---|---|
+| `JENKINS_URL` | variable | yes | Jenkins base URL. No default is compiled in; the job fails fast when unset. |
+| `JENKINS_USER` | secret | with API token | Basic-auth user for the promotion job. |
+| `JENKINS_API_TOKEN` | secret | with user | Basic-auth token. Set both or neither. |
+| `JENKINS_TRIGGER_TOKEN` | secret | alternative | Job `authenticationToken`; use only if the job is configured for token auth instead of basic auth. |
+| `PROMOTION_TOKEN` | secret | recommended | User PAT with write access, so the `/early-gate-build` comment comes from a collaborator rather than `github-actions[bot]`. |
 
-Repository variables: `PROMOTION_SOURCE_BRANCH`, `PROMOTION_TARGET_BRANCH`, `EARLY_GATE_LABEL`, `CANDIDATE_PROMOTION_LABEL`, `KONFLUX_CHECK_PATTERN`, `KONFLUX_WAIT_MINUTES`, `KONFLUX_GRACE_MINUTES`, `JENKINS_URL`, `JENKINS_CANDIDATE_PROMOTION_JOB`.
+Optional repository variables: `PROMOTION_SOURCE_BRANCH` (`dev`), `PROMOTION_TARGET_BRANCH` (`main`), `EARLY_GATE_LABEL` (`early-gate`), `CANDIDATE_PROMOTION_LABEL` (empty), `KONFLUX_CHECK_PATTERN` (`konflux`), `KONFLUX_WAIT_MINUTES`, `KONFLUX_GRACE_MINUTES`, `JENKINS_CANDIDATE_PROMOTION_JOB` (`components/dashboard/candidate-promotion`).
 
-`candidate-promotion-from-early-gate.yml` runs on `[self-hosted, itup]` because `jenkins.rh-ods.com` is not reachable from GitHub-hosted runners.
+`candidate-promotion-from-early-gate.yml` runs on `[self-hosted, itup]`; Jenkins is internal-only and unreachable from GitHub-hosted runners.
+
+## Logging policy
+
+Actions logs are treated as public. The trigger script writes only the HTTP status code and the correlation id. It never prints the Jenkins URL, job path, HTTP headers, response body, queue URL, build number, or credentials, and `curl` runs without `-S` so libcurl cannot echo the endpoint on failure. `GITHUB_OUTPUT` carries `http_code` only. `trigger-candidate-promotion-logging.test.js` enforces this with a stub `curl` and static assertions.
+
+Prefer basic auth (`JENKINS_USER` + `JENKINS_API_TOKEN`): a job token ends up in the POST body, whereas basic auth stays in the `Authorization` header.
 
 ## Running it
 

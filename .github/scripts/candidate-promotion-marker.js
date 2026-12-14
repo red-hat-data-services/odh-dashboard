@@ -5,7 +5,7 @@
 
 const MARKER = 'candidate-promotion-automation:jenkins';
 
-function markerBody({ state, prNumber, sha, correlationId, odsBuildUrl, queueUrl }) {
+function markerBody({ state, prNumber, sha, correlationId, odsBuildUrl }) {
   const heading = {
     pending: 'Candidate promotion trigger in progress',
     queued: 'Candidate promotion build queued',
@@ -18,7 +18,6 @@ function markerBody({ state, prNumber, sha, correlationId, odsBuildUrl, queueUrl
     `- Correlation ID: \`${correlationId}\``,
     `- FBC artifact: \`${odsBuildUrl}\``,
     `- PR: #${prNumber}`,
-    queueUrl ? `- Jenkins queue: ${queueUrl}` : '',
     state === 'failed' ? '\nRerun the workflow after fixing the trigger; this comment is updated in place.' : '',
   ]
     .filter(Boolean)
@@ -55,7 +54,6 @@ async function recordMarker({ github, context, core, state }) {
     sha,
     correlationId: process.env.CORRELATION_ID,
     odsBuildUrl: process.env.ODS_BUILD_URL,
-    queueUrl: process.env.QUEUE_URL || '',
   });
   if (existing) {
     core.info(`updating receipt comment ${existing.id} -> ${state}`);
