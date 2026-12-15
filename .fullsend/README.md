@@ -2,7 +2,7 @@
 
 How Fullsend PR review is set up in this repository. The review runs the stock
 `pr-review` skill from [fullsend-ai/agents](https://github.com/fullsend-ai/agents)
-v0.58.0 (`8f5ebd4a`). This directory holds the dashboard layer on top of it:
+v0.59.0 (`0dd8e37b`). This directory holds the dashboard layer on top of it:
 extra reviewer personas, host adapters, and the host script that renders the
 sticky comment and computes the verdict.
 
@@ -26,7 +26,7 @@ flowchart TD
 ```
 
 1. **Shim (stock).** [`fullsend.yaml`](../.github/workflows/fullsend.yaml) is
-   the unmodified v0.58.0 shim. It forwards events to Fullsend's
+   the unmodified v0.59.0 shim. It forwards events to Fullsend's
    `reusable-dispatch.yml`.
    [`fullsend-fork-pr.yaml`](../.github/workflows/fullsend-fork-pr.yaml) is
    the stock stub that hands fork PR events to it. See
@@ -122,7 +122,10 @@ runs the same three, plus the Python unit tests, on PRs that touch
 
 The name is historical. Since Fullsend v0.58.0 `fullsend post-review` posts
 this comment anew on every run and no longer edits the previous one, so the
-newest review comment on a PR is the current one. Fullsend cuts an over-long
+newest review comment on a PR is the current one. Since v0.59.0 it also
+minimizes the earlier review comments from the same author as outdated, so
+only the newest one stays expanded. Failure and stale-head notices carry their
+own marker and fold nothing. Fullsend cuts an over-long
 comment from the end, which is where the Producers and Challenger sections
 are.
 
@@ -327,6 +330,12 @@ Gating stays per row: one `fail` sub-check requests changes and one
 rows pass. `not-applicable` rows never add TODO noise. The host labels every
 row from the registry; a persona never names a row. Single-check producers
 need no change: a row without `checks[]` is one check whose id is the row id.
+Both producers keep a pass to a short summary and reserve details for the gap
+and remedy of a `warning` or `fail`; the numeric budgets are in
+[`personas/test-impact-review.md`](personas/test-impact-review.md) (pass
+≤ ~200 chars, warning/fail ≤ ~500) and
+[`personas/pr-description-review.md`](personas/pr-description-review.md) (pass
+≤ ~120 chars, warning/fail ≤ ~250).
 
 A check producer that did not run leaves its declared rows unverified. A
 `check:*` adapter is a producer by output kind, not by adapter status: even a
@@ -407,9 +416,18 @@ GitHub.
   `Video 1`, ...) and its body order in `position`, so reviewers cite
   `[Image 1](source_url)` instead of a UUID; animated GIFs are kept and carry
   a frame count, and a recording is catalogued in the manifest's `videos`
-  list by container and declared size without being downloaded. Every
-  failure is a skip reason or a warning, never a failed review. The
-  limits are environment overrides read by
+  list by container and declared size without being downloaded. HTML comments
+  are stripped before extraction, so an invisible link cannot consume an image
+  or attempt slot: a single-line comment is always removed, and a multi-line
+  comment is removed when it starts in the left margin, which is what hides the
+  PR template's `<!-- Instructions ... -->` block. Fenced code is copied
+  verbatim and an opener that cannot be proven to be a comment is kept as text,
+  so a stray marker can never hide the screenshots after it. Skipped
+  attachments carry an `Attachment N` label and are reported in
+  one aggregated line per review, not once per image. Every failure is a skip
+  reason or a warning, never a failed review. The image-count cap is loose
+  (32) and the total-byte cap (24 MiB) is the real bound. The limits are
+  environment overrides read by
   [`fetch_pr_images.py`](scripts/fetch_pr_images.py): `REVIEW_PR_IMAGES_MAX`,
   `REVIEW_PR_IMAGE_MAX_BYTES`, `REVIEW_PR_IMAGES_MAX_BYTES`,
   `REVIEW_PR_IMAGE_MAX_DIMENSION`, `REVIEW_PR_IMAGE_MAX_PIXELS`,
@@ -543,7 +561,8 @@ its own orchestrator.
   comments `/fs-review`.
 - Each review run posts a new comment. Fullsend v0.58.0 removed the comment
   that was edited in place, so a PR's thread holds one review comment per
-  run and the newest one is current.
+  run and the newest one is current. From v0.59.0 the earlier ones are
+  minimized as outdated.
 - Draft PRs are no longer filtered out by the shim.
 - There is no investigator brief before dispatch. Each reviewer starts from
   the stock context.
