@@ -9,6 +9,15 @@ on:
   # this is 01:00 Irish time now and 02:00 once Irish Summer Time starts.
   schedule:
     - cron: '0 1 * * 1-5'
+  # Pre-merge validation: a same-repo PR touching these files runs the planner
+  # in dry-run mode, exercising the App credentials and branch rules before the
+  # workflow reaches the default branch. Fork PRs are skipped: GitHub does not
+  # pass repository secrets to them.
+  pull_request:
+    paths:
+      - .github/workflows/early-gate-dev-main.yml
+      - .github/scripts/early-gate-pr-orchestrator.js
+      - .github/scripts/early-gate-artifact.js
   workflow_dispatch:
     inputs:
       dry_run:
@@ -38,6 +47,9 @@ concurrency:
 jobs:
   promote:
     name: Create promotion PR and trigger early gate
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:

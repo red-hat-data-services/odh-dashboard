@@ -206,8 +206,11 @@ async function run({ github, context, core, commentGithub }) {
   const target = process.env.PROMOTION_TARGET_BRANCH || 'main';
   const label = process.env.EARLY_GATE_LABEL || 'early-gate';
   // Scheduled runs have no inputs and must promote for real; manual dispatches
-  // default to a dry run.
-  const dryRun = process.env.GITHUB_EVENT_NAME === 'schedule' ? false : boolEnv('INPUT_DRY_RUN', true);
+  // default to a dry run, and pull-request runs are always dry so a PR test
+  // cannot create a promotion PR or comment.
+  const eventName = process.env.GITHUB_EVENT_NAME || '';
+  const dryRun =
+    eventName === 'schedule' ? false : eventName === 'pull_request' ? true : boolEnv('INPUT_DRY_RUN', true);
   const force = boolEnv('INPUT_FORCE', false);
   const syncDevFromMain = boolEnv('INPUT_SYNC_DEV_FROM_MAIN', false);
 
