@@ -7,9 +7,9 @@ ARG UI_SOURCE_CODE=./distributions/${MODULE_NAME}/frontend
 ARG BFF_SOURCE_CODE=./distributions/${MODULE_NAME}/bff
 
 # Set the base images for the build stages
-ARG NODE_BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:3e992af3c9326c68aa20a10a92854b7c6ca132c18467f64ddc8cbb6aac976c1e
+ARG NODE_BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:f29be2be35aa0eb1a39a4b57e4dcb8761005bf28d1a7f6bebd71995313802aba
 ARG GOLANG_BASE_IMAGE=registry.access.redhat.com/ubi9/go-toolset:1.27@sha256:c789b3c990cffaea55fed05bbcbb878d678d59cb3cb0c2e679c7e39430add291
-ARG DISTROLESS_BASE_IMAGE=registry.access.redhat.com/ubi9-minimal:9.9@sha256:969c614c9128a36df6652a1b2a4e8cd20f3bb8ee0e95b4a2942389d374e82d74
+ARG DISTROLESS_BASE_IMAGE=registry.access.redhat.com/ubi9-minimal:9.9@sha256:1d62b1883cb801db5602de69e125bc565651709dd454556f13a722b731445820
 
 # UI build stage
 FROM ${NODE_BASE_IMAGE} AS ui-builder
