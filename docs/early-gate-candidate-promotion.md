@@ -55,7 +55,14 @@ The job path only exists once the candidate-promotion Jenkins MR is merged and t
 | `JENKINS_USER` | secret | with API token | Basic-auth user for the promotion job. |
 | `JENKINS_API_TOKEN` | secret | with user | Basic-auth token. Set both or neither. |
 | `JENKINS_TRIGGER_TOKEN` | secret | alternative | Job `authenticationToken`; use only if the job is configured for token auth instead of basic auth. |
-| `PROMOTION_TOKEN` | secret | recommended | User PAT with write access, so the `/early-gate-build` comment comes from a collaborator rather than `github-actions[bot]`. |
+| `PROMOTION_APP_PRIVATE_KEY` | secret | yes | Private key for the `rhoai-dashboard-sync-main` GitHub App (RHAI-152046). Canonical copy lives in Vault. All writes run as this App. |
+| `PROMOTION_GATE_TOKEN` | secret | no | Only if Pipelines-as-Code ignores `/early-gate-build` from the App bot. A collaborator identity used for that one comment. |
+
+Repository variable `PROMOTION_APP_CLIENT_ID` holds the App's public client ID. It is not secret, so it is a variable rather than a secret; GitHub is deprecating `APP_ID` in favour of `CLIENT_ID` for App auth.
+
+The App needs `Contents: read/write`, `Pull requests: read/write`, `Issues: read/write` and `Checks: read`. The last two are not in the original RHAI-152046 permission list but are required for labels, receipt comments and `checks.listForRef`.
+
+Writing as the App matters for more than tidiness: a PR opened with `GITHUB_TOKEN` does not start checks, so the Konflux wait would never see builds. The App token is minted per run and expires within the hour.
 
 Optional repository variables: `PROMOTION_SOURCE_BRANCH` (`dev`), `PROMOTION_TARGET_BRANCH` (`main`), `EARLY_GATE_LABEL` (`early-gate`), `CANDIDATE_PROMOTION_LABEL` (empty), `KONFLUX_CHECK_PATTERN` (`konflux`), `KONFLUX_WAIT_MINUTES`, `KONFLUX_GRACE_MINUTES`, `JENKINS_CANDIDATE_PROMOTION_JOB` (`components/dashboard/candidate-promotion`).
 
@@ -71,7 +78,7 @@ Prefer basic auth (`JENKINS_USER` + `JENKINS_API_TOKEN`): a job token ends up in
 
 Dispatch `early-gate-dev-main` with `dry_run=true` first. The summary reports the `dev`/`main` divergence, any open PR, and the decision. A run refuses when `dev` is behind `main`; pass `sync_dev_from_main=true` to merge `main` into `dev` first, or sync through a PR when `dev` is protected.
 
-A live run creates or reuses the PR, waits for every check run matching `KONFLUX_CHECK_PATTERN` on the head sha, posts `/early-gate-build`, then polls for the gate's check run for five minutes and reports `PaC accepted`. If that row says `not observed`, Pipelines-as-Code ignored the comment: set `PROMOTION_TOKEN` to a maintainer PAT so the comment comes from a collaborator.
+A live run creates or reuses the PR, waits for every check run matching `KONFLUX_CHECK_PATTERN` on the head sha, posts `/early-gate-build`, then polls for the gate's check run for five minutes and reports `PaC accepted`. If that row says `not observed`, Pipelines-as-Code ignored the comment — an App bot is not a repository collaborator. Set `PROMOTION_GATE_TOKEN` to a maintainer or service-account PAT so that one comment comes from a collaborator; every other write still uses the App.
 
 ## Tests
 

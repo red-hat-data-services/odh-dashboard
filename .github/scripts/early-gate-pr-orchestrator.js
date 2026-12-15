@@ -200,7 +200,7 @@ async function verifyGateAccepted({ github, owner, repo, sha, notBefore, core })
   return { ok: false };
 }
 
-async function run({ github, context, core }) {
+async function run({ github, context, core, commentGithub }) {
   const { owner, repo } = context.repo;
   const source = process.env.PROMOTION_SOURCE_BRANCH || 'dev';
   const target = process.env.PROMOTION_TARGET_BRANCH || 'main';
@@ -315,7 +315,11 @@ async function run({ github, context, core }) {
     '',
     `${TRIGGER_MARKER_PREFIX} pr=${pr.number} sha=${headSha} -->`,
   ].join('\n');
-  const comment = await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
+  // The app bot is not a repository collaborator, so Pipelines-as-Code may
+  // ignore its slash command. PROMOTION_GATE_TOKEN lets the comment come from
+  // a collaborator identity while every other write uses the App token.
+  const gateClient = commentGithub || github;
+  const comment = await gateClient.rest.issues.createComment({ owner, repo, issue_number: pr.number, body });
 
   const accepted = await verifyGateAccepted({
     github,
