@@ -279,10 +279,16 @@ async function run({ github, context, core, commentGithub }) {
   core.setOutput('head_sha', headSha);
 
   if (verdict.action === 'refuse') {
-    core.setFailed(verdict.reason);
-    return { verdict, headSha, pr };
+    // A pull-request smoke test cannot fix repository state the PR author does
+    // not control (for example dev lagging main), so it reports the refusal
+    // without failing the check. Live schedule and dispatch runs still fail.
+    if (eventName !== 'pull_request') {
+      core.setFailed(verdict.reason);
+      return { verdict, headSha, pr };
+    }
+    core.warning(verdict.reason);
   }
-  if (verdict.action === 'noop') {
+  if (verdict.action === 'refuse' || verdict.action === 'noop') {
     if (pr) {
       core.setOutput('pr_number', String(pr.number));
       core.setOutput('pr_url', pr.html_url);
