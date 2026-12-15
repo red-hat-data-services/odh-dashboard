@@ -249,6 +249,16 @@ async function run({ github, context, core, commentGithub }) {
   const ref = await github.rest.git.getRef({ owner, repo, ref: `heads/${source}` });
   const headSha = ref.data.object.sha;
 
+  // A dry run still proves the App installation can read every resource the
+  // live path needs: contents (compare and ref above), pull requests (list
+  // above), issues (labels) and checks. A missing permission fails here rather
+  // than on the first live promotion.
+  if (dryRun) {
+    await github.rest.issues.listLabelsForRepo({ owner, repo, per_page: 1 });
+    await github.rest.checks.listForRef({ owner, repo, ref: headSha, per_page: 1 });
+    core.info('dry-run probe: contents, pull requests, issues and checks are readable');
+  }
+
   const comments = pr ? await listAllComments(github, owner, repo, pr.number) : [];
   const gate = summarizeGate(comments, headSha);
   const verdict = decide({

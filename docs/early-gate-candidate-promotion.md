@@ -80,7 +80,7 @@ A live run creates or reuses the PR, waits for every check run matching `KONFLUX
 
 Scheduled runs are live: the weekday cron has no inputs, so it promotes whenever `dev` is ahead and the gate has not already passed for the head sha. Manual dispatches still default to `dry_run=true`.
 
-A same-repo pull request that changes this workflow or its scripts runs the planner with `dry_run=true`. That exercises the App credentials and branch rules before the workflow reaches the default branch; the job is skipped for fork PRs because repository secrets are not passed to them.
+A same-repo pull request that changes this workflow or its scripts runs the planner with `dry_run=true`. That exercises the App credentials and branch rules before the workflow reaches the default branch; the job is skipped for fork PRs because repository secrets are not passed to them. The dry run also performs read-only probes against contents, pull requests, issues and checks, so a missing App permission fails the pull request instead of the first live promotion.
 
 ## Tests
 
