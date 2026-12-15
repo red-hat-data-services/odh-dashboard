@@ -27,7 +27,7 @@ function intEnv(name, fallback) {
 }
 
 /**
- * Pure decision function so the branch/gate rules can be unit tested.
+ * Pure decision function so the branch/gate rules stay readable and testable.
  * Returns { action, reason } where action is one of:
  *   refuse | noop | trigger | create-and-trigger
  */
@@ -205,7 +205,9 @@ async function run({ github, context, core, commentGithub }) {
   const source = process.env.PROMOTION_SOURCE_BRANCH || 'dev';
   const target = process.env.PROMOTION_TARGET_BRANCH || 'main';
   const label = process.env.EARLY_GATE_LABEL || 'early-gate';
-  const dryRun = boolEnv('INPUT_DRY_RUN', true);
+  // Scheduled runs have no inputs and must promote for real; manual dispatches
+  // default to a dry run.
+  const dryRun = process.env.GITHUB_EVENT_NAME === 'schedule' ? false : boolEnv('INPUT_DRY_RUN', true);
   const force = boolEnv('INPUT_FORCE', false);
   const syncDevFromMain = boolEnv('INPUT_SYNC_DEV_FROM_MAIN', false);
 
@@ -332,7 +334,7 @@ async function run({ github, context, core, commentGithub }) {
   if (!accepted.ok) {
     core.warning(
       'No early-gate check run appeared within 5m. PaC may have ignored the comment because ' +
-        'the token is not a collaborator. Set the PROMOTION_TOKEN secret to a user PAT with write access.',
+        'the token is not a collaborator. Set the PROMOTION_GATE_TOKEN secret to a user PAT with write access.',
     );
   }
 

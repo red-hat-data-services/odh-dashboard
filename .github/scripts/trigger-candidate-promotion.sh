@@ -10,6 +10,9 @@
 #   JENKINS_USER             optional, provide with JENKINS_API_TOKEN for basic auth
 #   JENKINS_API_TOKEN        optional
 #   CORRELATION_ID           optional build description / trace id (encode the PR and sha here)
+#   COMPONENT, TEST_SUITE, CLUSTER_NAME, UPDATE_CHANNEL, TEST_ENVIRONMENT,
+#   OPENSHIFT_VERSION, CLEAN_CLUSTER, TESTS_FAIL_BUILD are defaulted on the
+#   Jenkins job; export any of them to override the job default explicitly.
 #   DRY_RUN=1                print the request without sending it
 #   ALLOW_TAG_REF=1          accept a tag instead of a digest (not recommended)
 #
@@ -28,14 +31,6 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 : "${JENKINS_URL:?JENKINS_URL (Jenkins base URL repository variable) is required}"
 JENKINS_JOB="${JENKINS_JOB:-components/dashboard/candidate-promotion}"
-COMPONENT="${COMPONENT:-odh-dashboard}"
-TEST_SUITE="${TEST_SUITE:-cypress}"
-CLUSTER_NAME="${CLUSTER_NAME:-candidate-prom}"
-UPDATE_CHANNEL="${UPDATE_CHANNEL:-beta}"
-TEST_ENVIRONMENT="${TEST_ENVIRONMENT:-IBM}"
-OPENSHIFT_VERSION="${OPENSHIFT_VERSION:-4.21-latest}"
-CLEAN_CLUSTER="${CLEAN_CLUSTER:-true}"
-TESTS_FAIL_BUILD="${TESTS_FAIL_BUILD:-true}"
 DRY_RUN="${DRY_RUN:-0}"
 
 DIGEST_REF_RE='^[a-z0-9][a-z0-9._-]*(:[0-9]+)?(/[a-z0-9][a-z0-9._-]*)+@sha256:[0-9a-f]{64}$'
@@ -52,18 +47,18 @@ fi
 job_path="/job/$(printf '%s' "${JENKINS_JOB}" | sed 's#/#/job/#g')/buildWithParameters"
 endpoint="${JENKINS_URL%/}${job_path}"
 
-data_args=(
-  --data-urlencode "COMPONENT=${COMPONENT}"
-  --data-urlencode "TEST_SUITE=${TEST_SUITE}"
-  --data-urlencode "ODS_BUILD_URL=${ODS_BUILD_URL}"
-  --data-urlencode "CLUSTER_NAME=${CLUSTER_NAME}"
-  --data-urlencode "UPDATE_CHANNEL=${UPDATE_CHANNEL}"
-  --data-urlencode "TEST_ENVIRONMENT=${TEST_ENVIRONMENT}"
-  --data-urlencode "OPENSHIFT_VERSION=${OPENSHIFT_VERSION}"
-  --data-urlencode "CLEAN_CLUSTER=${CLEAN_CLUSTER}"
-  --data-urlencode "TESTS_FAIL_BUILD=${TESTS_FAIL_BUILD}"
-  --data-urlencode "CORRELATION_ID=${CORRELATION_ID:-}"
-)
+# The artifact is the only parameter this pipeline must supply. Everything else
+# is defaulted on the Jenkins job so the trigger stays free of job policy.
+data_args=(--data-urlencode "ODS_BUILD_URL=${ODS_BUILD_URL}")
+if [ -n "${CORRELATION_ID:-}" ]; then
+  data_args+=(--data-urlencode "CORRELATION_ID=${CORRELATION_ID}")
+fi
+for param in COMPONENT TEST_SUITE CLUSTER_NAME UPDATE_CHANNEL TEST_ENVIRONMENT OPENSHIFT_VERSION CLEAN_CLUSTER TESTS_FAIL_BUILD; do
+  value="${!param:-}"
+  if [ -n "${value}" ]; then
+    data_args+=(--data-urlencode "${param}=${value}")
+  fi
+done
 
 auth_args=()
 if [ -n "${JENKINS_USER:-}" ] && [ -n "${JENKINS_API_TOKEN:-}" ]; then

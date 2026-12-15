@@ -5,6 +5,10 @@ name: Early gate — dev to main promotion
 # The gate artifact is consumed by candidate-promotion-from-early-gate.yml.
 
 on:
+  # Weekdays at 01:00 UTC. Dublin is UTC+0 in winter and UTC+1 in summer, so
+  # this is 01:00 Irish time now and 02:00 once Irish Summer Time starts.
+  schedule:
+    - cron: '0 1 * * 1-5'
   workflow_dispatch:
     inputs:
       dry_run:

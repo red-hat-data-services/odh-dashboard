@@ -6,7 +6,7 @@ Two workflows split the flow at the gate's completion comment, so no GitHub Acti
 
 | Workflow | Trigger | Job |
 |---|---|---|
-| `early-gate-dev-main.yml` | `workflow_dispatch` | Upsert the `dev` → `main` PR, add `early-gate`, wait for Konflux PR builds, post `/early-gate-build` |
+| `early-gate-dev-main.yml` | `workflow_dispatch`, `schedule` (Mon-Fri 01:00 UTC) | Upsert the `dev` → `main` PR, add `early-gate`, wait for Konflux PR builds, post `/early-gate-build` |
 | `candidate-promotion-from-early-gate.yml` | `issue_comment` from `rhods-ci-bot` | Parse the gate artifact and trigger `components/dashboard/candidate-promotion` |
 
 ## Why the label is not enough
@@ -39,11 +39,9 @@ Failed runs only carry `GAP_PR_COMMIT`. The listener enforces three rules before
 | Parameter | Value |
 |---|---|
 | `ODS_BUILD_URL` | `FBC_IMAGE_REF_BY_DIGEST` from the gate comment (digest pinned) |
-| `COMPONENT` | `odh-dashboard` |
-| `TEST_SUITE` | `cypress` |
-| `CLUSTER_NAME` | `candidate-prom` |
-| `UPDATE_CHANNEL` | `beta` |
 | `CORRELATION_ID` | `rhai-151895-pr<number>-<sha12>` |
+
+Every other parameter (`COMPONENT`, `TEST_SUITE`, `CLUSTER_NAME`, `UPDATE_CHANNEL`, `TEST_ENVIRONMENT`, `OPENSHIFT_VERSION`, `CLEAN_CLUSTER`, `TESTS_FAIL_BUILD`) is defaulted on the Jenkins job. The script only sends an override when the matching environment variable is exported.
 
 The job path only exists once the candidate-promotion Jenkins MR is merged and the Job DSL is re-seeded.
 
@@ -70,7 +68,7 @@ Optional repository variables: `PROMOTION_SOURCE_BRANCH` (`dev`), `PROMOTION_TAR
 
 ## Logging policy
 
-Actions logs are treated as public. The trigger script writes only the HTTP status code and the correlation id. It never prints the Jenkins URL, job path, HTTP headers, response body, queue URL, build number, or credentials, and `curl` runs without `-S` so libcurl cannot echo the endpoint on failure. `GITHUB_OUTPUT` carries `http_code` only. `trigger-candidate-promotion-logging.test.js` enforces this with a stub `curl` and static assertions.
+Actions logs are treated as public. The trigger script writes only the HTTP status code and the correlation id. It never prints the Jenkins URL, job path, HTTP headers, response body, queue URL, build number, or credentials, and `curl` runs without `-S` so libcurl cannot echo the endpoint on failure. `GITHUB_OUTPUT` carries `http_code` only.
 
 Prefer basic auth (`JENKINS_USER` + `JENKINS_API_TOKEN`): a job token ends up in the POST body, whereas basic auth stays in the `Authorization` header.
 
@@ -80,11 +78,11 @@ Dispatch `early-gate-dev-main` with `dry_run=true` first. The summary reports th
 
 A live run creates or reuses the PR, waits for every check run matching `KONFLUX_CHECK_PATTERN` on the head sha, posts `/early-gate-build`, then polls for the gate's check run for five minutes and reports `PaC accepted`. If that row says `not observed`, Pipelines-as-Code ignored the comment — an App bot is not a repository collaborator. Set `PROMOTION_GATE_TOKEN` to a maintainer or service-account PAT so that one comment comes from a collaborator; every other write still uses the App.
 
+Scheduled runs are live: the weekday cron has no inputs, so it promotes whenever `dev` is ahead and the gate has not already passed for the head sha. Manual dispatches still default to `dry_run=true`.
+
 ## Tests
 
 ```bash
-node --test .github/scripts/__tests__/*.test.js
 actionlint -config-file actionlint.yaml .github/workflows/*.yml
+shellcheck .github/scripts/trigger-candidate-promotion.sh
 ```
-
-The parser tests use real success and failure comments in `.github/fixtures/`.
