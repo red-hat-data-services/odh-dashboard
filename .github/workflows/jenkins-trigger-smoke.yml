@@ -3,6 +3,7 @@ name: Jenkins trigger smoke (throwaway)
 # RHAI-151895 pre-merge check: does the itup runner reach Jenkins, and does the
 # stored credential authenticate? Runs the real trigger script with a substitute
 # FBC artifact. Remove this workflow once the smoke run has been recorded.
+# run 3
 
 on:
   pull_request:
