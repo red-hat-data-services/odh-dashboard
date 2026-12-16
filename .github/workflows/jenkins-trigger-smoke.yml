@@ -3,7 +3,6 @@ name: Jenkins trigger smoke (throwaway)
 # RHAI-151895 pre-merge check: does the itup runner reach Jenkins, and does the
 # stored credential authenticate? Runs the real trigger script with a substitute
 # FBC artifact. Remove this workflow once the smoke run has been recorded.
-# run 3
 
 on:
   pull_request:
@@ -24,6 +23,7 @@ jobs:
       # bogus "Removing auth" error. Fetch the script through the contents API
       # instead, the same way cypress-e2e-test.yml fetches its mask script.
       - name: Fetch the trigger script
+        id: fetch
         env:
           GH_TOKEN: ${{ github.token }}
           SCRIPT_REF: ${{ github.event.pull_request.head.sha }}
@@ -41,7 +41,25 @@ jobs:
             exit 1
           fi
           echo "script=$dest/trigger-candidate-promotion.sh" >> "$GITHUB_OUTPUT"
-        id: fetch
+
+      # Prints curl error classes only: never the host, URL, body or headers.
+      - name: Diagnose reachability
+        env:
+          JENKINS_URL: ${{ vars.JENKINS_URL }}
+        run: |
+          set +e
+          echo "proxy variables: $(env | grep -ci '_proxy=' || true) set"
+          probe() {
+            local label="$1"; shift
+            local out rc
+            out="$(curl -sS -o /dev/null -w 'http=%{http_code}' --max-time 20 "$@" 2>&1)"
+            rc=$?
+            out="$(printf '%s' "$out" | sed -E 's/.*curl: \(([0-9]+)\).*/code=\1/')"
+            echo "${label}: exit=${rc} ${out}"
+          }
+          probe verify "$JENKINS_URL/login"
+          probe insecure -k "$JENKINS_URL/login"
+          probe noproxy -k --noproxy '*' "$JENKINS_URL/login"
 
       - name: Trigger candidate promotion with a substitute artifact
         env:
