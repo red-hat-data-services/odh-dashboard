@@ -108,6 +108,12 @@ jobs:
             if (pr.state !== 'open') return skip(`PR #${prNumber} is ${pr.state}`);
             if (pr.base.ref !== target) return skip(`PR #${prNumber} targets ${pr.base.ref}, not ${target}`);
             if (pr.head.ref !== source) return skip(`PR #${prNumber} head is ${pr.head.ref}, not ${source}`);
+            // The dev branch must live in this repository. A fork PR can also
+            // have a head branch called dev, and would otherwise satisfy the
+            // branch checks and be promoted.
+            if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+              return skip(`PR #${prNumber} head is ${pr.head.repo.full_name}, not ${owner}/${repo}`);
+            }
 
             const requiredLabel = process.env.REQUIRE_LABEL || '';
             if (requiredLabel && !pr.labels.some((label) => label.name === requiredLabel)) {

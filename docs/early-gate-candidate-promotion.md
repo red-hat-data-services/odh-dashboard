@@ -26,11 +26,12 @@ FBC_IMAGE_REF_BY_DIGEST=quay.io/rhoai/rhoai-fbc-fragment@sha256:<digest>
 -->
 ```
 
-Failed runs only carry `GAP_PR_COMMIT`. The listener enforces three rules before calling Jenkins:
+Failed runs only carry `GAP_PR_COMMIT`. The listener applies four rules before calling Jenkins. None of them depend on which process opened the PR: any open `dev` -> `main` PR in this repository is eligible, including one opened by hand.
 
-1. `GAP_PR_COMMIT` equals the PR's current head sha. An older success is stale and is ignored.
-2. The visible group-testing table has an `odh-dashboard` row whose status is `PR build ready`. An overall pass can still contain components on release images.
-3. No `queued` receipt exists for this `(PR, sha)` pair. The listener writes a receipt comment and updates it from `pending` to `queued` or `failed`, so a rerun after a failure is allowed but a duplicate queue is not.
+1. The PR is open, targets `main`, has head branch `dev`, and that `dev` lives in this repository. A fork PR whose branch is also called `dev` is ignored.
+2. `GAP_PR_COMMIT` equals the PR's current head sha. An older success is stale and is ignored.
+3. The visible group-testing table has an `odh-dashboard` row whose status is `PR build ready`. An overall pass can still contain components on release images.
+4. No `queued` receipt exists for this `(PR, sha)` pair. The listener writes a receipt comment and updates it from `pending` to `queued` or `failed`, so a rerun after a failure is allowed but a duplicate queue is not.
 
 ## Jenkins contract
 
