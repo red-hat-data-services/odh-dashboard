@@ -72,6 +72,7 @@ Central index of key documentation in the ODH Dashboard monorepo.
 | Doc | Description |
 |-----|-------------|
 | [Release Steps](docs/release-steps.md) | Release process |
+| [Sync Main](docs/sync-main.md) | Promoting a tested commit from `dev` into the protected `main` branch via `sync-main.yml` |
 | [Environment Variables](docs/dashboard-environment-variables.md) | Environment configuration |
 | [Observability](docs/observability.md) | Monitoring and observability |
 | [Onboarding Modules](docs/onboard-modular-architecture.md) | Onboarding new modules |
