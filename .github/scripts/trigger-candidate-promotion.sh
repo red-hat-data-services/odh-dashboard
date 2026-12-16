@@ -4,7 +4,8 @@
 #
 # Inputs (environment):
 #   ODS_BUILD_URL            required, digest-pinned FBC image ref
-#   JENKINS_URL              required, Jenkins base URL (repository variable)
+#   JENKINS_URL              required, Jenkins base URL (repository secret so the
+#                            host stays out of the Actions log)
 #   JENKINS_JOB              default components/dashboard/candidate-promotion
 #   JENKINS_TRIGGER_TOKEN    job authenticationToken (stored as a secret)
 #   JENKINS_USER             optional, provide with JENKINS_API_TOKEN for basic auth
@@ -15,6 +16,12 @@
 #   Jenkins job; export any of them to override the job default explicitly.
 #   DRY_RUN=1                print the request without sending it
 #   ALLOW_TAG_REF=1          accept a tag instead of a digest (not recommended)
+#   JENKINS_CA_BUNDLE        path to a PEM bundle used to verify the Jenkins
+#                            certificate (preferred when the internal CA is not
+#                            in the runner trust store)
+#   JENKINS_CURL_INSECURE=1  skip certificate verification (internal endpoints
+#                            only; the itup runners cannot validate the internal
+#                            CA, same trade-off cypress-e2e-test.yml makes)
 #
 # Outputs (when GITHUB_OUTPUT is set): http_code
 #
@@ -60,6 +67,21 @@ for param in COMPONENT TEST_SUITE CLUSTER_NAME UPDATE_CHANNEL TEST_ENVIRONMENT O
   fi
 done
 
+tls_args=()
+if [ -n "${JENKINS_CA_BUNDLE:-}" ]; then
+  [ -r "${JENKINS_CA_BUNDLE}" ] || die "JENKINS_CA_BUNDLE is set but not readable"
+  tls_args=(--cacert "${JENKINS_CA_BUNDLE}")
+elif [ "${JENKINS_CURL_INSECURE:-0}" = "1" ]; then
+  tls_args=(-k)
+fi
+
+curl_failed() {
+  case "${1:-0}" in
+    60) die "Jenkins TLS certificate could not be verified; provide JENKINS_CA_BUNDLE or set JENKINS_CURL_INSECURE=1" ;;
+    *) die "curl failed to reach the Jenkins endpoint (curl exit ${1:-unknown})" ;;
+  esac
+}
+
 auth_args=()
 if [ -n "${JENKINS_USER:-}" ] && [ -n "${JENKINS_API_TOKEN:-}" ]; then
   auth_args=(--user "${JENKINS_USER}:${JENKINS_API_TOKEN}")
@@ -91,17 +113,14 @@ header_file="$(mktemp)"
 cleanup() { rm -f "${body_file}" "${header_file}"; }
 trap cleanup EXIT
 
-http_code="$(curl -s -o "${body_file}" -D "${header_file}" -w '%{http_code}' -X POST \
-  ${auth_args[@]+"${auth_args[@]}"} "${data_args[@]}" "${endpoint}")" || {
-  printf 'curl failed to reach the Jenkins endpoint\n' >&2
-  exit 1
-}
+http_code="$(curl -s ${tls_args[@]+"${tls_args[@]}"} -o "${body_file}" -D "${header_file}" -w '%{http_code}' -X POST \
+  ${auth_args[@]+"${auth_args[@]}"} "${data_args[@]}" "${endpoint}")" || curl_failed "$?"
 
 if [ "${http_code}" = "403" ] && grep -qi 'No valid crumb' "${body_file}" && [ ${#auth_args[@]} -gt 0 ]; then
-  crumb="$(curl -s ${auth_args[@]+"${auth_args[@]}"} "${JENKINS_URL%/}/crumbIssuer/api/json" 2>/dev/null |
+  crumb="$(curl -s ${tls_args[@]+"${tls_args[@]}"} ${auth_args[@]+"${auth_args[@]}"} "${JENKINS_URL%/}/crumbIssuer/api/json" 2>/dev/null |
     sed -n 's/.*"crumb":"\([^"]*\)".*/\1/p')"
   if [ -n "${crumb}" ]; then
-    http_code="$(curl -s -o "${body_file}" -D "${header_file}" -w '%{http_code}' -X POST \
+    http_code="$(curl -s ${tls_args[@]+"${tls_args[@]}"} -o "${body_file}" -D "${header_file}" -w '%{http_code}' -X POST \
       ${auth_args[@]+"${auth_args[@]}"} -H "Jenkins-Crumb: ${crumb}" \
       "${data_args[@]}" "${endpoint}")"
   fi
