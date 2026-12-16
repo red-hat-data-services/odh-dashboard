@@ -1,0 +1,510 @@
+---
+# yamllint disable rule:line-length
+name: Sync main
+
+# Promote a tested commit from a source branch into a target branch, after a
+# gate (Jenkins candidate-promotion pipeline, or a human) has established that
+# the commit is green. This workflow acts on that verdict; it does not run the
+# tests itself.
+#
+# Pipeline position:
+#   candidate build + tests (gate)  ->  this promotion (first hop)
+#
+# Why a pull request instead of a branch push:
+#   The workflow never pushes to the target. It always opens a PR pinned to
+#   the tested commit and lets the target's protection rules decide the merge:
+#   auto-merge when something blocks it (for example a required review), or a
+#   direct merge when the PR is already clean. This keeps an audit trail and
+#   works whether or not the target is protected.
+#
+# Reusing this in another red-hat-data-services repository:
+#   1. Copy this file to `.github/workflows/sync-main.yml`. If your target is
+#      not `main`, rename the file, the `event_type`, and the concurrency
+#      prefix to match it (e.g. `sync-release`).
+#   2. Change the `source_branch` / `target_branch` defaults below (or pass
+#      them on dispatch). Do not change the job logic.
+#   3. Create a GitHub App installed on the repository with Contents: write,
+#      Pull requests: write, and Workflows: write (candidate commits may touch
+#      `.github/workflows/`). Store its private key as the
+#      `PROMOTION_APP_PRIVATE_KEY` secret and put its public Client ID in the
+#      `client-id` input below. Replace the Client ID when copying this file.
+#   4. Optionally set `SLACK_WEBHOOK_URL_PROMOTION` for the audit trail.
+#   See docs/sync-main.md for the full onboarding guide.
+#
+# Dispatch contract for the gate pipeline (Jenkins):
+#   POST /repos/{owner}/{repo}/dispatches
+#   { "event_type": "sync-main",
+#     "client_payload": { "commit_sha": "<40-char sha>",
+#                         "source_branch": "dev",
+#                         "target_branch": "main" } }
+#   `source_branch` / `target_branch` are optional and default to the values
+#   below. A human can re-dispatch manually from the Actions tab, or via the
+#   same `repository_dispatch` event with an explicit commit_sha.
+#
+# Guards (all refusals are hard failures, never forced):
+#   - dispatch ref must be the repository default branch
+#   - manual dispatch requires the confirmation string SYNC_MAIN
+#   - commit_sha must be a full 40-character lowercase SHA
+#   - source and target must exist, and differ
+#   - commit_sha must be on source_branch (an ancestor of its tip)
+#   - target must be an ancestor of commit_sha (fast-forward only)
+#   - if target already contains commit_sha, the run is a no-op success
+#
+# The promotion branch name embeds the tested SHA, so a later push to the
+# source branch cannot change what the PR will merge.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: 'Tested commit SHA on the source branch (full 40-character SHA)'
+        required: true
+        type: string
+      source_branch:
+        description: 'Branch containing the tested commit'
+        required: true
+        default: dev
+        type: string
+      target_branch:
+        description: 'Branch to promote into'
+        required: true
+        default: main
+        type: string
+      confirm:
+        description: 'Type SYNC_MAIN to confirm a manual promotion'
+        required: true
+        type: string
+  repository_dispatch:
+    types: [sync-main]
+  # Posts the final audit line when the promotion PR merges or closes.
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: sync-main-${{ github.event_name }}-${{ github.event.inputs.target_branch || github.event.client_payload.target_branch || github.event.pull_request.base.ref || 'main' }}
+  cancel-in-progress: false
+
+env:
+  EVENT_NAME: ${{ github.event_name }}
+  REPO: ${{ github.repository }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  DISPATCH_REF: ${{ github.ref_name }}
+
+  # Dispatch inputs: workflow_dispatch first, then repository_dispatch payload.
+  COMMIT_SHA: ${{ github.event.inputs.commit_sha || github.event.client_payload.commit_sha }}
+  SOURCE_BRANCH: ${{ github.event.inputs.source_branch || github.event.client_payload.source_branch || 'dev' }}
+  TARGET_BRANCH: ${{ github.event.inputs.target_branch || github.event.client_payload.target_branch || 'main' }}
+  CONFIRM_INPUT: ${{ github.event.inputs.confirm || '' }}
+
+  # One secret per repository; each team points it at its own channel.
+  # An empty value disables Slack; the workflow still runs.
+  SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL_PROMOTION }}
+
+jobs:
+  validate:
+    name: Validate dispatch
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      commit_sha: ${{ steps.check.outputs.commit_sha }}
+      short_sha: ${{ steps.check.outputs.short_sha }}
+      source_branch: ${{ steps.check.outputs.source_branch }}
+      target_branch: ${{ steps.check.outputs.target_branch }}
+      already_promoted: ${{ steps.check.outputs.already_promoted }}
+    steps:
+      - name: Checkout (read-only)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Validate refs, SHA, and fast-forward provenance
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          fail() { echo "::error::$*"; exit 1; }
+
+          # --- 1. Dispatched from the default branch -------------------------
+          if [[ "$DISPATCH_REF" != "$DEFAULT_BRANCH" ]]; then
+            fail "This workflow must be dispatched from '$DEFAULT_BRANCH', got '$DISPATCH_REF'"
+          fi
+
+          # --- 2. Manual confirmation ---------------------------------------
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$CONFIRM_INPUT" != "SYNC_MAIN" ]]; then
+            fail "Manual dispatch requires confirm=SYNC_MAIN, got '$CONFIRM_INPUT'"
+          fi
+
+          # --- 3. Full SHA ---------------------------------------------------
+          if [[ ! "$COMMIT_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            fail "commit_sha must be a full 40-character lowercase SHA, got '$COMMIT_SHA'"
+          fi
+
+          # --- 4. Branch names (also prevents option/path injection) --------
+          validate_branch() {
+            local name="$1" label="$2"
+            [[ -n "$name" ]] || fail "$label is empty"
+            [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
+              || fail "$label '$name' contains disallowed characters"
+            [[ "$name" != *".."* ]] || fail "$label '$name' contains '..'"
+            [[ "$name" != *"//"* ]] || fail "$label '$name' contains '//'"
+            [[ "$name" != */ ]] || fail "$label '$name' ends with '/'"
+            [[ "$name" != *. ]] || fail "$label '$name' ends with '.'"
+            [[ "$name" != *.lock ]] || fail "$label '$name' ends with '.lock'"
+          }
+          validate_branch "$SOURCE_BRANCH" "source_branch"
+          validate_branch "$TARGET_BRANCH" "target_branch"
+          if [[ "$SOURCE_BRANCH" == "$TARGET_BRANCH" ]]; then
+            fail "source_branch and target_branch must differ (both '$SOURCE_BRANCH')"
+          fi
+
+          # --- 5. Branches exist --------------------------------------------
+          for branch in "$SOURCE_BRANCH" "$TARGET_BRANCH"; do
+            if ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
+              fail "Branch '$branch' does not exist in $REPO"
+            fi
+          done
+
+          git fetch --no-tags origin \
+            "+refs/heads/${SOURCE_BRANCH}:refs/remotes/origin/${SOURCE_BRANCH}" \
+            "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
+
+          # --- 6. The tested commit is on the source branch ------------------
+          SOURCE_TIP="$(git rev-parse "origin/${SOURCE_BRANCH}")"
+          TARGET_TIP="$(git rev-parse "origin/${TARGET_BRANCH}")"
+          echo "source tip: $SOURCE_TIP"
+          echo "target tip: $TARGET_TIP"
+          echo "candidate:  $COMMIT_SHA"
+
+          git cat-file -e "${COMMIT_SHA}^{commit}" 2>/dev/null \
+            || fail "commit_sha $COMMIT_SHA is not present after fetch"
+          if ! git merge-base --is-ancestor "$COMMIT_SHA" "$SOURCE_TIP"; then
+            fail "commit_sha $COMMIT_SHA is not on '$SOURCE_BRANCH' ($SOURCE_TIP). Refusing to promote a commit the source branch does not contain."
+          fi
+
+          # --- 7. Idempotent no-op ------------------------------------------
+          if git merge-base --is-ancestor "$COMMIT_SHA" "$TARGET_TIP"; then
+            echo "already_promoted=true" >> "$GITHUB_OUTPUT"
+            echo "'$TARGET_BRANCH' already contains $COMMIT_SHA - nothing to do."
+          else
+            echo "already_promoted=false" >> "$GITHUB_OUTPUT"
+
+            # --- 8. Fast-forward only ---------------------------------------
+            if ! git merge-base --is-ancestor "$TARGET_TIP" "$COMMIT_SHA"; then
+              fail "'$TARGET_BRANCH' ($TARGET_TIP) is not an ancestor of $COMMIT_SHA. This is not a fast-forward; refusing to force."
+            fi
+            echo "Fast-forward verified: target is an ancestor of the candidate."
+          fi
+
+          {
+            echo "commit_sha=$COMMIT_SHA"
+            echo "short_sha=${COMMIT_SHA:0:7}"
+            echo "source_branch=$SOURCE_BRANCH"
+            echo "target_branch=$TARGET_BRANCH"
+          } >> "$GITHUB_OUTPUT"
+
+  promote:
+    name: Open promotion PR
+    needs: validate
+    if: needs.validate.outputs.already_promoted == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      pr_url: ${{ steps.pr.outputs.pr_url }}
+      pr_number: ${{ steps.pr.outputs.pr_number }}
+      promo_branch: ${{ steps.branch.outputs.promo_branch }}
+      merged: ${{ steps.pr.outputs.merged }}
+    steps:
+      - name: Require GitHub App credentials
+        env:
+          APP_PRIVATE_KEY: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APP_PRIVATE_KEY" ]]; then
+            echo "::error::Promotion needs PROMOTION_APP_PRIVATE_KEY (the GitHub App's private key) so checks run on the PR and auto-merge can arm. See docs/sync-main.md."
+            exit 1
+          fi
+
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          # Public Client ID for https://github.com/apps/rhoai-dashboard-sync-main.
+          # Not a secret. Replace it when copying this workflow elsewhere.
+          client-id: Iv23liImcJTf2WpbgI7C
+          private-key: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          # Candidate commits may touch .github/workflows/; pushing them needs
+          # this scope even though this workflow does not edit them itself.
+          permission-workflows: write
+
+      - name: Checkout target
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ needs.validate.outputs.target_branch }}
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Re-verify provenance, then pin a promotion branch
+        id: branch
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
+          TARGET_BRANCH: ${{ needs.validate.outputs.target_branch }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+
+          git fetch --no-tags origin \
+            "+refs/heads/${SOURCE_BRANCH}:refs/remotes/origin/${SOURCE_BRANCH}" \
+            "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
+
+          SOURCE_TIP="$(git rev-parse "origin/${SOURCE_BRANCH}")"
+          TARGET_TIP="$(git rev-parse "origin/${TARGET_BRANCH}")"
+          git cat-file -e "${COMMIT_SHA}^{commit}" 2>/dev/null \
+            || fail "commit_sha $COMMIT_SHA is not present after fetch"
+          git merge-base --is-ancestor "$COMMIT_SHA" "$SOURCE_TIP" \
+            || fail "Source branch '$SOURCE_BRANCH' no longer contains $COMMIT_SHA; refusing to promote it"
+          git merge-base --is-ancestor "$TARGET_TIP" "$COMMIT_SHA" \
+            || fail "Target moved and is no longer an ancestor of $COMMIT_SHA; refusing to force"
+
+          PROMO_BRANCH="promotion/${TARGET_BRANCH}/${COMMIT_SHA:0:12}"
+          echo "promo_branch=$PROMO_BRANCH" >> "$GITHUB_OUTPUT"
+
+          EXISTING_SHA="$(git ls-remote --heads origin "refs/heads/$PROMO_BRANCH" | awk '{print $1}')"
+          if [[ -n "$EXISTING_SHA" ]]; then
+            [[ "$EXISTING_SHA" == "$COMMIT_SHA" ]] \
+              || fail "Promotion branch '$PROMO_BRANCH' already exists at $EXISTING_SHA; refusing to overwrite"
+            echo "Reusing existing promotion branch at $COMMIT_SHA"
+          else
+            git push origin "$COMMIT_SHA:refs/heads/$PROMO_BRANCH"
+            echo "Created promotion branch '$PROMO_BRANCH' at $COMMIT_SHA"
+          fi
+
+      - name: Open or reuse the promotion PR and arm auto-merge
+        id: pr
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+          SHORT_SHA: ${{ needs.validate.outputs.short_sha }}
+          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
+          TARGET_BRANCH: ${{ needs.validate.outputs.target_branch }}
+          PROMO_BRANCH: ${{ steps.branch.outputs.promo_branch }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+
+          # Reuse an open PR for this pinned branch; reopen a closed one. A
+          # merged PR is an inconsistency (validation said the commit is not
+          # on the target), so stop rather than guess.
+          PR_NUMBER=""
+          PR_URL=""
+          EXISTING="$(gh pr list --repo "$REPO" \
+            --head "$PROMO_BRANCH" --base "$TARGET_BRANCH" --state all \
+            --json number,state,mergedAt,url \
+            --jq 'sort_by(.number) | reverse | .[0] // empty')"
+
+          if [[ -n "$EXISTING" ]]; then
+            PR_NUMBER="$(jq -r '.number' <<<"$EXISTING")"
+            PR_URL="$(jq -r '.url' <<<"$EXISTING")"
+            PR_STATE="$(jq -r '.state' <<<"$EXISTING")"
+            PR_MERGED_AT="$(jq -r '.mergedAt // empty' <<<"$EXISTING")"
+            [[ -z "$PR_MERGED_AT" ]] \
+              || fail "A promotion PR for '$PROMO_BRANCH' already merged, but '$TARGET_BRANCH' does not contain $COMMIT_SHA. Manual intervention required."
+            if [[ "$PR_STATE" == "CLOSED" ]]; then
+              gh pr reopen "$PR_NUMBER" --repo "$REPO"
+              echo "Reopened PR #$PR_NUMBER"
+            else
+              echo "Reusing open PR #$PR_NUMBER"
+            fi
+          else
+            BODY="$(printf '%s\n' \
+              "## Promotion" \
+              "" \
+              "Promote the tested commit \`${COMMIT_SHA}\` from \`${SOURCE_BRANCH}\` into \`${TARGET_BRANCH}\`." \
+              "" \
+              "| | |" \
+              "|---|---|" \
+              "| Tested commit | [\`${SHORT_SHA}\`](${GITHUB_SERVER_URL}/${REPO}/commit/${COMMIT_SHA}) |" \
+              "| Source | \`${SOURCE_BRANCH}\` |" \
+              "| Target | \`${TARGET_BRANCH}\` |" \
+              "| Gate | [workflow run](${RUN_URL}) |" \
+              "" \
+              "The PR branch is pinned to the tested commit, so later pushes to \`${SOURCE_BRANCH}\` cannot change what merges here. Auto-merge is armed when the target branch has requirements; otherwise the PR merges immediately." \
+              "" \
+              "_Created by \`.github/workflows/sync-main.yml\`._")"
+            PR_URL="$(gh pr create --repo "$REPO" \
+              --base "$TARGET_BRANCH" --head "$PROMO_BRANCH" \
+              --title "Promote ${SOURCE_BRANCH}@${SHORT_SHA} to ${TARGET_BRANCH}" \
+              --body "$BODY")"
+            PR_NUMBER="${PR_URL##*/}"
+            echo "Opened PR #$PR_NUMBER"
+          fi
+
+          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+          # Merge behavior (idempotent):
+          #   - already merged         -> done
+          #   - auto-merge already on  -> done
+          #   - PR is clean            -> merge directly (GitHub refuses
+          #                               --auto when nothing blocks the PR)
+          #   - otherwise              -> arm auto-merge; its requirements gate it
+          STATE="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq .state)"
+          ARMED="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json autoMergeRequest --jq '.autoMergeRequest != null')"
+          MERGED="false"
+          if [[ "$STATE" == "MERGED" ]]; then
+            echo "PR already merged"
+            MERGED="true"
+          elif [[ "$ARMED" == "true" ]]; then
+            echo "Auto-merge already armed"
+          elif gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --merge; then
+            echo "Auto-merge armed"
+          else
+            MERGE_STATUS="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json mergeStateStatus --jq .mergeStateStatus)"
+            if [[ "$MERGE_STATUS" == "CLEAN" ]]; then
+              echo "PR is already mergeable; merging directly"
+              gh pr merge "$PR_NUMBER" --repo "$REPO" --merge \
+                || fail "Could not merge PR #$PR_NUMBER ($PR_URL)."
+              MERGED="true"
+            else
+              fail "Could not arm auto-merge on PR #$PR_NUMBER ($PR_URL); merge state is $MERGE_STATUS."
+            fi
+          fi
+
+          echo "merged=$MERGED" >> "$GITHUB_OUTPUT"
+
+  notify-dispatch:
+    name: Post dispatch result to Slack
+    needs: [validate, promote]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Notify Slack
+        env:
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          PROMOTE_RESULT: ${{ needs.promote.result }}
+          MERGED: ${{ needs.promote.outputs.merged }}
+          ALREADY_PROMOTED: ${{ needs.validate.outputs.already_promoted }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
+          SHORT_SHA: ${{ needs.validate.outputs.short_sha }}
+          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
+          TARGET_BRANCH: ${{ needs.validate.outputs.target_branch }}
+          PR_URL: ${{ needs.promote.outputs.pr_url }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SLACK_WEBHOOK_URL:-}" ]]; then
+            echo "Slack webhook not configured - skipping notification"
+            exit 0
+          fi
+
+          if [[ "$VALIDATE_RESULT" != "success" ]]; then
+            ICON=":x:"
+            SUMMARY="*Promotion refused*"
+            DETAIL="Validation failed. See the run log for the refusal reason."
+          elif [[ "$ALREADY_PROMOTED" == "true" ]]; then
+            ICON=":information_source:"
+            SUMMARY="*Promotion no-op*"
+            DETAIL="\`${TARGET_BRANCH}\` already contains \`${SHORT_SHA}\`."
+          elif [[ "$PROMOTE_RESULT" == "success" && "$MERGED" == "true" ]]; then
+            ICON=":white_check_mark:"
+            SUMMARY="*Promotion merged*"
+            DETAIL="\`${SHORT_SHA}\` is now on \`${TARGET_BRANCH}\`."
+          elif [[ "$PROMOTE_RESULT" == "success" ]]; then
+            ICON=":white_check_mark:"
+            SUMMARY="*Promotion PR armed*"
+            DETAIL="Auto-merge armed; the target branch's checks and approvals still apply."
+          else
+            ICON=":x:"
+            SUMMARY="*Promotion failed*"
+            DETAIL="The PR could not be opened or auto-merge could not be armed."
+          fi
+
+          MSG="$(printf '%s\n' \
+            "${ICON} ${SUMMARY} — \`${REPO}\`" \
+            "\`${SOURCE_BRANCH:-?}@${SHORT_SHA:-?}\` → \`${TARGET_BRANCH:-?}\`" \
+            "${DETAIL}" \
+            "PR: ${PR_URL:-none} | <${RUN_URL}|Action run> | Triggered by: ${ACTOR}")"
+
+          jq -n --arg text "$MSG" '{text: $text}' \
+            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$SLACK_WEBHOOK_URL" \
+            || echo "::warning::Slack notification failed; the promotion result above stands."
+
+  notify-merge:
+    name: Post promotion outcome to Slack
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'promotion/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Notify Slack
+        env:
+          MERGED: ${{ github.event.pull_request.merged }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SOURCE_BRANCH: ${{ github.event.pull_request.head.ref }}
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SLACK_WEBHOOK_URL:-}" ]]; then
+            echo "Slack webhook not configured - skipping notification"
+            exit 0
+          fi
+
+          # Event fields reach the shell below; constrain them first.
+          if [[ ! "$SOURCE_BRANCH" =~ ^promotion/[A-Za-z0-9._/-]+$ ]]; then
+            echo "Head branch is not a promotion branch - skipping"
+            exit 0
+          fi
+          if [[ ! "$TARGET_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+            echo "Unexpected target branch - skipping"
+            exit 0
+          fi
+          if [[ ! "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "Unexpected head SHA - skipping"
+            exit 0
+          fi
+
+          SHORT_SHA="${HEAD_SHA:0:7}"
+          if [[ "$MERGED" == "true" ]]; then
+            ICON=":white_check_mark:"
+            SUMMARY="*Promotion merged*"
+            DETAIL="\`${SHORT_SHA}\` is now on \`${TARGET_BRANCH}\`."
+          else
+            ICON=":no_entry:"
+            SUMMARY="*Promotion closed without merge*"
+            DETAIL="The promotion PR was closed; \`${SHORT_SHA}\` was not promoted."
+          fi
+
+          MSG="$(printf '%s\n' \
+            "${ICON} ${SUMMARY} — \`${REPO}\`" \
+            "\`${SOURCE_BRANCH}\` → \`${TARGET_BRANCH}\`" \
+            "${DETAIL}" \
+            "PR #${PR_NUMBER}: ${PR_URL} | Closed by: ${ACTOR}")"
+
+          jq -n --arg text "$MSG" '{text: $text}' \
+            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$SLACK_WEBHOOK_URL" \
+            || echo "::warning::Slack notification failed; the promotion result above stands."
