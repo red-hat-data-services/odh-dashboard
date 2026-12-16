@@ -49,7 +49,9 @@ The job path only exists once the candidate-promotion Jenkins MR is merged and t
 
 | Name | Kind | Required | Purpose |
 |---|---|---|---|
-| `JENKINS_URL` | variable | yes | Jenkins base URL. No default is compiled in; the job fails fast when unset. |
+| `JENKINS_URL` | secret | yes | Jenkins base URL. Stored as a secret, not a variable: the runner prints every variable passed to a step, so a variable would put the internal host in the log. No default is compiled in; the job fails fast when unset. |
+| `JENKINS_CURL_INSECURE` | variable | no | `1` skips certificate verification. Defaults to `1` because the itup runners do not trust the internal CA (`curl` exit 60); set `0` once `JENKINS_CA_BUNDLE` is available. |
+| `JENKINS_CA_BUNDLE` | variable | no | Path to a PEM bundle on the runner used to verify the Jenkins certificate. Takes precedence over `JENKINS_CURL_INSECURE`. |
 | `JENKINS_USER` | secret | with API token | Basic-auth user for the promotion job. |
 | `JENKINS_API_TOKEN` | secret | with user | Basic-auth token. Set both or neither. |
 | `JENKINS_TRIGGER_TOKEN` | secret | alternative | Job `authenticationToken`; use only if the job is configured for token auth instead of basic auth. |
@@ -66,9 +68,11 @@ Optional repository variables: `PROMOTION_SOURCE_BRANCH` (`dev`), `PROMOTION_TAR
 
 `candidate-promotion-from-early-gate.yml` runs on `[self-hosted, itup]`; Jenkins is internal-only and unreachable from GitHub-hosted runners.
 
+The consumer workflow starts by referencing `ITUP_PROXY_URL`. That reference makes the runner mask the corporate proxy address it prints in the job setup banner. `actions/checkout` is not usable on these runners — its workspace cleanup fails and reports a misleading `git` "Removing auth" error — so the scripts are downloaded through the contents API from the default branch instead.
+
 ## Logging policy
 
-Actions logs are treated as public. The trigger script writes only the HTTP status code and the correlation id. It never prints the Jenkins URL, job path, HTTP headers, response body, queue URL, build number, or credentials, and `curl` runs without `-S` so libcurl cannot echo the endpoint on failure. `GITHUB_OUTPUT` carries `http_code` only.
+Actions logs are treated as public. The trigger script writes only the HTTP status code and the correlation id. It never prints the Jenkins URL, HTTP headers, response body, queue URL, build number, or credentials, and `curl` runs without `-S` so libcurl cannot echo the endpoint on failure. A dry run prints the job path only, never the host. `GITHUB_OUTPUT` carries `http_code` only.
 
 Prefer basic auth (`JENKINS_USER` + `JENKINS_API_TOKEN`): a job token ends up in the POST body, whereas basic auth stays in the `Authorization` header.
 

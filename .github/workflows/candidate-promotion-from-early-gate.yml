@@ -43,11 +43,35 @@ jobs:
     runs-on: [self-hosted, itup]
     timeout-minutes: 20
     steps:
-      - name: Check out automation scripts
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          sparse-checkout: .github/scripts
-          persist-credentials: false
+      # Referencing the secret makes the runner mask that value in this job's
+      # log, including the proxy banner the runner prints at job setup.
+      - name: Register runner proxy URL for log redaction
+        env:
+          RUNNER_PROXY_MASK: ${{ secrets.ITUP_PROXY_URL }}
+        run: test -n "$RUNNER_PROXY_MASK"
+
+      # actions/checkout cannot clean its workspace on the itup runners; the
+      # failure surfaces as a bogus "Removing auth" git error. Fetch the scripts
+      # through the contents API instead, the way cypress-e2e-test.yml does.
+      - name: Fetch automation scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCRIPT_REF: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          dest="${GITHUB_WORKSPACE}/.github/scripts"
+          mkdir -p "$dest"
+          for name in early-gate-artifact.js candidate-promotion-marker.js trigger-candidate-promotion.sh; do
+            code="$(curl -sS -L -o "${dest}/${name}" -w '%{http_code}' \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github.raw" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/${name}?ref=${SCRIPT_REF}")"
+            if [ "$code" != "200" ]; then
+              echo "failed to fetch ${name} (HTTP ${code})"
+              exit 1
+            fi
+          done
 
       - name: Resolve gate artifact
         id: resolve
@@ -159,8 +183,14 @@ jobs:
         env:
           ODS_BUILD_URL: ${{ steps.resolve.outputs.ods_build_url }}
           CORRELATION_ID: ${{ steps.resolve.outputs.correlation_id }}
-          JENKINS_URL: ${{ vars.JENKINS_URL }}
+          # Secret, not variable: repository variables are echoed into the log.
+          JENKINS_URL: ${{ secrets.JENKINS_URL }}
           JENKINS_JOB: ${{ vars.JENKINS_CANDIDATE_PROMOTION_JOB || 'components/dashboard/candidate-promotion' }}
+          JENKINS_CA_BUNDLE: ${{ vars.JENKINS_CA_BUNDLE }}
+          # The internal CA is not in the runner trust store (curl exit 60), so
+          # verification is skipped for this internal-only endpoint unless the
+          # bundle above is set.
+          JENKINS_CURL_INSECURE: ${{ vars.JENKINS_CURL_INSECURE || '1' }}
           JENKINS_USER: ${{ secrets.JENKINS_USER }}
           JENKINS_API_TOKEN: ${{ secrets.JENKINS_API_TOKEN }}
           JENKINS_TRIGGER_TOKEN: ${{ secrets.JENKINS_TRIGGER_TOKEN }}
