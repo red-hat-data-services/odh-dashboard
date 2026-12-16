@@ -62,7 +62,8 @@ jobs:
           dest="${GITHUB_WORKSPACE}/.github/scripts"
           mkdir -p "$dest"
           for name in early-gate-artifact.js candidate-promotion-marker.js trigger-candidate-promotion.sh; do
-            code="$(curl -sS -L -o "${dest}/${name}" -w '%{http_code}' \
+            code="$(curl -sS -L --proto '=https' --proto-redir '=https' \
+              -o "${dest}/${name}" -w '%{http_code}' \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github.raw" \
               -H "X-GitHub-Api-Version: 2022-11-28" \

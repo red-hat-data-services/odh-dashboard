@@ -212,15 +212,3 @@ module.exports = {
   parseEarlyGateComment,
   parseGroupTesting,
 };
-
-if (require.main === module) {
-  const fs = require('fs');
-  const file = process.argv[2];
-  if (!file) {
-    console.error('usage: node early-gate-artifact.js <comment.md> [expected-sha]');
-    process.exit(2);
-  }
-  const parsed = parseEarlyGateComment(fs.readFileSync(file, 'utf8'));
-  const verdict = isPromotable(parsed, process.argv[3] || null);
-  console.log(JSON.stringify({ parsed, verdict }, null, 2));
-}
