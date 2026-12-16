@@ -31,10 +31,21 @@ function intEnv(name, fallback) {
  * Returns { action, reason } where action is one of:
  *   refuse | noop | trigger | create-and-trigger
  */
+/**
+ * The compare API counts commits, not content. A branch that receives
+ * cherry-picked copies of commits already on the target reports ahead_by > 0
+ * with an identical tree, and files is [] in that case. A large diff is
+ * truncated rather than emptied, so only an empty array means "identical".
+ */
+function compareHasContent(compare) {
+  return !Array.isArray(compare.data.files) || compare.data.files.length > 0;
+}
+
 function decide(state) {
   const {
     aheadBy = 0,
     behindBy = 0,
+    contentChanged = true,
     prExists = false,
     successForHead = false,
     failureForHead = false,
@@ -46,6 +57,16 @@ function decide(state) {
     target = 'main',
   } = state;
 
+  if (!contentChanged) {
+    return {
+      action: 'noop',
+      reason:
+        aheadBy > 0
+          ? `${source} is ${aheadBy} commit(s) ahead of ${target} but the trees are identical; ` +
+            'the same changes are already on the target under different commits'
+          : `${source} and ${target} have identical trees`,
+    };
+  }
   if (behindBy > 0 && !syncDevFromMain) {
     return {
       action: 'refuse',
@@ -217,7 +238,10 @@ async function run({ github, context, core, commentGithub }) {
   const compare = await github.rest.repos.compareCommits({ owner, repo, base: target, head: source });
   let aheadBy = compare.data.ahead_by;
   let behindBy = compare.data.behind_by;
-  core.info(`${source} vs ${target}: ahead_by=${aheadBy} behind_by=${behindBy}`);
+  let contentChanged = compareHasContent(compare);
+  core.info(
+    `${source} vs ${target}: ahead_by=${aheadBy} behind_by=${behindBy} content_changed=${contentChanged}`,
+  );
 
   const openPrs = await github.paginate(github.rest.pulls.list, {
     owner,
@@ -244,6 +268,7 @@ async function run({ github, context, core, commentGithub }) {
     const refreshed = await github.rest.repos.compareCommits({ owner, repo, base: target, head: source });
     aheadBy = refreshed.data.ahead_by;
     behindBy = refreshed.data.behind_by;
+    contentChanged = compareHasContent(refreshed);
   }
 
   const ref = await github.rest.git.getRef({ owner, repo, ref: `heads/${source}` });
@@ -264,6 +289,7 @@ async function run({ github, context, core, commentGithub }) {
   const verdict = decide({
     aheadBy,
     behindBy,
+    contentChanged,
     prExists: Boolean(pr),
     successForHead: gate.successForHead,
     failureForHead: gate.failureForHead,
