@@ -18,6 +18,15 @@ jobs:
     runs-on: [self-hosted, itup]
     timeout-minutes: 15
     steps:
+      # Self-hosted runner workaround, same as cypress-e2e-test.yml: checkout
+      # fails at "Removing auth" when a previous job left the workspace without
+      # a .git directory.
+      - name: Ensure workspace is a git repository
+        run: |
+          if [ ! -d "${GITHUB_WORKSPACE}/.git" ]; then
+            git init "${GITHUB_WORKSPACE}" >/dev/null
+          fi
+
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           sparse-checkout: .github/scripts
