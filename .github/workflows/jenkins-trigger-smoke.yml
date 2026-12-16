@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/jenkins-trigger-smoke.yml
+      - .github/scripts/trigger-candidate-promotion.sh
 
 permissions:
   contents: read
@@ -42,31 +43,13 @@ jobs:
           fi
           echo "script=$dest/trigger-candidate-promotion.sh" >> "$GITHUB_OUTPUT"
 
-      # Prints curl error classes only: never the host, URL, body or headers.
-      - name: Diagnose reachability
-        env:
-          JENKINS_URL: ${{ vars.JENKINS_URL }}
-        run: |
-          set +e
-          echo "proxy variables: $(env | grep -ci '_proxy=' || true) set"
-          probe() {
-            local label="$1"; shift
-            local out rc
-            out="$(curl -sS -o /dev/null -w 'http=%{http_code}' --max-time 20 "$@" 2>&1)"
-            rc=$?
-            out="$(printf '%s' "$out" | sed -E 's/.*curl: \(([0-9]+)\).*/code=\1/')"
-            echo "${label}: exit=${rc} ${out}"
-          }
-          probe verify "$JENKINS_URL/login"
-          probe insecure -k "$JENKINS_URL/login"
-          probe noproxy -k --noproxy '*' "$JENKINS_URL/login"
-
       - name: Trigger candidate promotion with a substitute artifact
         env:
-          JENKINS_URL: ${{ vars.JENKINS_URL }}
+          JENKINS_URL: ${{ secrets.JENKINS_URL }}
           JENKINS_USER: ${{ secrets.JENKINS_USER }}
           JENKINS_API_TOKEN: ${{ secrets.JENKINS_API_TOKEN }}
           JENKINS_TRIGGER_TOKEN: ${{ secrets.JENKINS_TRIGGER_TOKEN }}
+          JENKINS_CURL_INSECURE: '1'
           ODS_BUILD_URL: quay.io/rhoai/rhoai-fbc-fragment:rhoai-3.7-ea.1
           CORRELATION_ID: smoke-rhai-151895-${{ github.run_id }}
           ALLOW_TAG_REF: '1'
