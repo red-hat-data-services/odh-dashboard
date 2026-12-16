@@ -19,6 +19,13 @@ jobs:
     runs-on: [self-hosted, itup]
     timeout-minutes: 15
     steps:
+      # Same redaction trick cypress-e2e-test.yml uses: referencing the secret
+      # makes the runner mask that value in this job's log.
+      - name: Register runner proxy URL for log redaction
+        env:
+          RUNNER_PROXY_MASK: ${{ secrets.ITUP_PROXY_URL }}
+        run: test -n "$RUNNER_PROXY_MASK"
+
       # actions/checkout is unusable on these runners: its workspace cleanup
       # cannot remove leftovers from earlier jobs and the failure surfaces as a
       # bogus "Removing auth" error. Fetch the script through the contents API
