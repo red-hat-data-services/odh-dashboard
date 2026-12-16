@@ -230,16 +230,8 @@ async function run({ github, context, core, commentGithub }) {
   // default to a dry run, and pull-request runs are always dry so a PR test
   // cannot create a promotion PR or comment.
   const eventName = process.env.GITHUB_EVENT_NAME || '';
-  // PROMOTION_ALLOW_PR_WRITES is a smoke-test switch. It lets a pull_request
-  // run perform real writes so the PR-creation path can be exercised before the
-  // workflow reaches the default branch. It must stay unset in normal use; the
-  // repository variable is expected to be removed once the smoke test passes.
-  const allowPrWrites = eventName === 'pull_request' && boolEnv('PROMOTION_ALLOW_PR_WRITES', false);
   const dryRun =
-    eventName === 'schedule' ? false : eventName === 'pull_request' ? !allowPrWrites : boolEnv('INPUT_DRY_RUN', true);
-  if (allowPrWrites) {
-    core.warning('PROMOTION_ALLOW_PR_WRITES is set: this pull_request run will create and comment on real PRs');
-  }
+    eventName === 'schedule' ? false : eventName === 'pull_request' ? true : boolEnv('INPUT_DRY_RUN', true);
   const force = boolEnv('INPUT_FORCE', false);
   const syncDevFromMain = boolEnv('INPUT_SYNC_DEV_FROM_MAIN', false);
 
