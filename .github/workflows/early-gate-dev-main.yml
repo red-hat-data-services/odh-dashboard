@@ -81,6 +81,7 @@ jobs:
           KONFLUX_CHECK_PATTERN: ${{ vars.KONFLUX_CHECK_PATTERN || 'konflux' }}
           KONFLUX_WAIT_MINUTES: ${{ vars.KONFLUX_WAIT_MINUTES || '60' }}
           KONFLUX_GRACE_MINUTES: ${{ vars.KONFLUX_GRACE_MINUTES || '15' }}
+          PROMOTION_ALLOW_PR_WRITES: ${{ vars.PROMOTION_ALLOW_PR_WRITES }}
           PROMOTION_GATE_TOKEN: ${{ secrets.PROMOTION_GATE_TOKEN }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
