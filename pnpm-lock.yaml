@@ -3629,6 +3629,9 @@ importers:
       '@odh-dashboard/analytics':
         specifier: workspace:*
         version: link:../../analytics
+      '@odh-dashboard/data-connect-hub':
+        specifier: workspace:*
+        version: link:../../data-connect-hub
       '@odh-dashboard/plugin-core':
         specifier: workspace:*
         version: link:../../plugin-core
