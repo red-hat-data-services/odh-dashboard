@@ -1,7 +1,7 @@
 # Build arguments
 ARG SOURCE_CODE=.
 
-FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:725e9d5583afe04d958a41ae8177b031122ba0a45abd3a50a837d98ed26d3098 AS builder
+FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:91a981b3e06080cd8affe1d1d976e2748b61a221c47849955fbb5723824d7c3c AS builder
 
 ## Build args to be used at this step
 ARG SOURCE_CODE
@@ -41,7 +41,7 @@ RUN pnpm run build
 USER 0
 RUN update-crypto-policies --set DEFAULT:PQ --no-reload
 
-FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:9.9@sha256:7b77f15ae9deef1b36e0fc35c2b163dd46feca278863243a25b8a1a3a72a2248 AS runtime
+FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:9.9@sha256:c9f05c9f81f555bb885655b8108cd3de40719224f61e259d4d302bc12d9239b1 AS runtime
 
 COPY --from=builder /etc/crypto-policies /etc/crypto-policies
 
