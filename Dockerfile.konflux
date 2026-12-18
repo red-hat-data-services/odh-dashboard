@@ -1,7 +1,7 @@
 # Build arguments
 ARG SOURCE_CODE=.
 
-FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:725e9d5583afe04d958a41ae8177b031122ba0a45abd3a50a837d98ed26d3098 as builder
+FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:91a981b3e06080cd8affe1d1d976e2748b61a221c47849955fbb5723824d7c3c as builder
 
 ## Build args to be used at this step
 ARG SOURCE_CODE
@@ -45,7 +45,7 @@ RUN node scripts/prepare-production-manifest.js \
 # These Go binaries are NOT needed at runtime and are NOT FIPS compliant
 RUN rm -rf node_modules/esbuild node_modules/@esbuild node_modules/.bin/esbuild
 
-FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:725e9d5583afe04d958a41ae8177b031122ba0a45abd3a50a837d98ed26d3098 as runtime
+FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:91a981b3e06080cd8affe1d1d976e2748b61a221c47849955fbb5723824d7c3c as runtime
 
 WORKDIR /usr/src/app
 
