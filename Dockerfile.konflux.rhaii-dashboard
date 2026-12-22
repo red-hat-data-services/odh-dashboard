@@ -99,6 +99,9 @@ COPY --from=bff-builder /usr/src/app/openapi/ ./openapi/
 COPY --from=ui-builder /usr/src/workspace/distributions/rhaii/public ./static/
 COPY --from=ui-builder /usr/src/workspace/packages/model-serving/frontend/dist ./static/_mf/modelServing/
 
+# Explicit post-quantum crypto policy (RHAI-22559)
+RUN update-crypto-policies --set DEFAULT:PQ --no-reload
+
 USER 65532:65532
 
 EXPOSE 8443
