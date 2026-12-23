@@ -34,6 +34,11 @@ spec:
   # stream. Pin it explicitly and keep it in step with the test launcher.
   - name: rhoai-version
     value: rhoai-3.7-ea.1
+  # Required by early-gate-component-pipeline since konflux-central#4940
+  # (RHAI-151438). Must match the early-gate operator Component's containerImage;
+  # the EA1 stream builds odh-rhel9-operator, the 3.7 GA stream uses -rhel10-.
+  - name: operator-output-image
+    value: "quay.io/rhoai/odh-rhel9-operator"
   timeouts:
     pipeline: 10h
   pipelineRef:
