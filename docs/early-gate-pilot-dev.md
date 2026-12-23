@@ -12,3 +12,5 @@ agreed "before main" branch. Same mechanism, different base branch: the launcher
 them from the PR head.
 
 Delete this file and branch once the `dev` workflow is settled.
+
+(2026-12-23) Added `operator-output-image` to the launcher — required by konflux-central #4940.
