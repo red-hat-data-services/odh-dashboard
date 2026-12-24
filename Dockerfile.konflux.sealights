@@ -1,7 +1,7 @@
 # Build arguments
 ARG SOURCE_CODE=.
 
-FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:725e9d5583afe04d958a41ae8177b031122ba0a45abd3a50a837d98ed26d3098 AS builder
+FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:94d781604e6cfb261746b88d495f03b2641ce9b55af95a2f90814f0575ccc3fe AS builder
 
 ## Build args to be used at this step
 ARG SOURCE_CODE
@@ -81,7 +81,7 @@ RUN rm -rf ./frontend/public
 RUN mv -v sl_build ./frontend/public
 ## END SEALIGHTS
 
-FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:725e9d5583afe04d958a41ae8177b031122ba0a45abd3a50a837d98ed26d3098 AS runtime
+FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:94d781604e6cfb261746b88d495f03b2641ce9b55af95a2f90814f0575ccc3fe AS runtime
 
 WORKDIR /usr/src/app
 
