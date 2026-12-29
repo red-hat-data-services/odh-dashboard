@@ -39,8 +39,7 @@ spec:
   - name: rhoai-version
     value: "3.7.0"
   - name: prefetch-input
-    value: |
-      [{"type": "npm", "path": "."}]
+    value: '[{"path":".","type":"pnpm"},{"path":"prefetch/pnpm","type":"npm"},{"path":"distributions/core-bff/bff","type":"gomod"}]'
   - name: build-source-image
     value: true
   - name: build-image-index
