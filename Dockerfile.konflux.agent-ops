@@ -17,7 +17,8 @@ FROM ${NODE_BASE_IMAGE} AS ui-builder
 
 ARG UI_SOURCE_CODE
 ARG MODULE_NAME
-ARG DEPLOYMENT_MODE
+ARG DEPLOYMENT_MODE=federated
+ENV DEPLOYMENT_MODE=${DEPLOYMENT_MODE}
 ARG PLATFORM_MODE
 
 WORKDIR /usr/src/workspace
@@ -25,11 +26,19 @@ WORKDIR /usr/src/workspace
 # Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
 COPY --chown=default:root prefetch/pnpm/package.json prefetch/pnpm/package-lock.json ./prefetch/pnpm/
 
-### Workspace setup
-# Copy root workspace manifest and lockfile for pnpm workspace resolution
-# Hermeto rewrites .npmrc to point pnpm at its prefetched, offline tarball mirror.
-COPY --chown=default:root package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+# Change file ownership to the assemble user
+USER default
+
+ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
+RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
+    && test "$(pnpm --version)" = "11.22.0" # NOSONAR
+
+# Fill the pnpm store from Hermeto before copying source so source edits reuse this layer.
+COPY --chown=default:root pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY --chown=default:root patches ./patches/
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
+
+COPY --chown=default:root package.json ./
 # Copy the frontend workspace manifest so its dependencies can be resolved if referenced
 COPY --chown=default:root frontend/package.json ./frontend/
 # Copy required shared workspace packages needed for module builds
@@ -53,15 +62,7 @@ COPY --chown=default:root scripts/ ./scripts/
 # Copy the specific module source code
 COPY --chown=default:root ${UI_SOURCE_CODE} ./${UI_SOURCE_CODE}
 
-# Change file ownership to the assemble user
-USER default
-
-# Install pnpm and workspace dependencies. Lifecycle scripts are restricted by
-# pnpm-workspace.yaml allowBuilds; Cypress binary installation is disabled explicitly.
-# Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
-ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
-RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
-    && test "$(pnpm --version)" = "11.22.0" # NOSONAR
+# Lifecycle scripts run during install according to pnpm-workspace.yaml allowBuilds.
 RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --offline # NOSONAR
 
 # Build the module
@@ -90,6 +91,7 @@ RUN go mod download
 COPY pkg/tls/ /pkg/tls/
 COPY ${BFF_SOURCE_CODE}/cmd/ cmd/
 COPY ${BFF_SOURCE_CODE}/internal/ internal/
+COPY ${BFF_SOURCE_CODE}/openapi/ openapi/
 
 # Build the Go application
 RUN CGO_ENABLED=1 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -ldflags="-s -w" -tags strictfipsruntime -o bff ./cmd
@@ -102,6 +104,7 @@ ARG UI_SOURCE_CODE
 
 WORKDIR /
 COPY --from=bff-builder /usr/src/app/bff ./
+COPY --from=bff-builder /usr/src/app/openapi/ ./openapi/
 COPY --from=ui-builder /usr/src/workspace/${UI_SOURCE_CODE}/dist ./static/
 USER 65532:65532
 
