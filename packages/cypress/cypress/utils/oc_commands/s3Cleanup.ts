@@ -1,30 +1,172 @@
-import type { AWSS3Buckets } from '../../types';
+import { applyOpenShiftYaml } from './baseCommands';
+import { getFeastS3Config, getS3CaBundle } from './feastS3';
+import { maskSensitiveInfo } from '../maskSensitiveInfo';
+import type { AWSS3Buckets, CommandLineResult } from '../../types';
 import { AWS_BUCKETS } from '../s3Buckets';
 
 /** Shell-escape a value by wrapping in single quotes (handles embedded quotes). */
 const shQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
 
-/** `oc run` args adding a `restricted`-PodSecurity-compliant securityContext to the pod's container. */
-const restrictedSecurityContextArgs = (podName: string): string =>
-  `--overrides=${shQuote(
-    JSON.stringify({
-      spec: {
-        containers: [
-          {
-            name: podName,
-            securityContext: {
-              runAsUser: 1001,
-              runAsGroup: 1001,
-              runAsNonRoot: true,
-              allowPrivilegeEscalation: false,
-              seccompProfile: { type: 'RuntimeDefault' },
-              capabilities: { drop: ['ALL'] },
-            },
-          },
-        ],
-      },
-    }),
-  )} --override-type=strategic`;
+const S3_CA_MOUNT_DIR = '/tmp/s3-ca';
+const S3_CA_FILE = 'ca.pem';
+const S3_CA_PATH = `${S3_CA_MOUNT_DIR}/${S3_CA_FILE}`;
+const S3_CA_SECRET_KEY = 'AWS_CA_BUNDLE_PEM';
+
+/**
+ * Pinned fallback image for clusters that can pull from the public registry.
+ * Avoids `amazon/aws-cli:latest` rate-limit / mutable-tag pull hangs that
+ * caused Feast registry folder creation timeouts in RHOAI 3.5 nightlies.
+ */
+const DEFAULT_AWS_CLI_IMAGE =
+  'amazon/aws-cli:2.27.50@sha256:48c3d4212e2f5b0e24bdc6af7708f9412ce65425a79575e0f78b8f8c0dcd70ab';
+
+/** Feast registry folder creation can exceed 120s under S3/image-pull pressure. */
+const FEAST_REGISTRY_CREATE_TIMEOUT_MS = 300000;
+
+const K8S_DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
+
+const assertK8sDnsLabel = (kind: string, value: string): void => {
+  if (!K8S_DNS_LABEL.test(value) || value.length > 63) {
+    throw new Error(`Invalid ${kind} for oc command`);
+  }
+};
+
+const getAwsPipelines = (): AWSS3Buckets =>
+  (Cypress.env('AWS_PIPELINES') as AWSS3Buckets | undefined) ?? AWS_BUCKETS;
+
+const getAwsCliImage = (): string =>
+  (Cypress.env('AWS_CLI_IMAGE') as string | undefined) || DEFAULT_AWS_CLI_IMAGE;
+
+type AwsCliPodOptions = {
+  namespace: string;
+  podName: string;
+  region: string;
+  awsCliArgs: string[];
+  failOnNonZeroExit?: boolean;
+  timeout?: number;
+};
+
+/**
+ * Run the AWS CLI in an ephemeral in-cluster pod.
+ *
+ * Credentials are mounted from a temporary Secret via `--overrides`
+ * (`envFrom.secretRef`), so the `oc run` argv (and therefore Cypress `[EXEC]`
+ * logs) never contain the keys.
+ * The Secret is deleted after the pod exits, including when `oc run` fails.
+ */
+export const runAwsCliInCluster = ({
+  namespace,
+  podName,
+  region,
+  awsCliArgs,
+  failOnNonZeroExit = false,
+  timeout = 120000,
+}: AwsCliPodOptions): Cypress.Chainable<CommandLineResult> => {
+  assertK8sDnsLabel('namespace', namespace);
+  assertK8sDnsLabel('pod name', podName);
+
+  const secretName = `${podName}-creds`;
+  assertK8sDnsLabel('secret name', secretName);
+
+  const buckets = getAwsPipelines();
+  const awsCliImage = getAwsCliImage();
+  const caBundle = getS3CaBundle();
+
+  const secretStringData: Record<string, string> = {
+    AWS_ACCESS_KEY_ID: buckets.AWS_ACCESS_KEY_ID,
+    AWS_SECRET_ACCESS_KEY: buckets.AWS_SECRET_ACCESS_KEY,
+    AWS_DEFAULT_REGION: region,
+  };
+  if (caBundle) {
+    secretStringData[S3_CA_SECRET_KEY] = caBundle;
+  }
+
+  const secretManifest = JSON.stringify({
+    apiVersion: 'v1',
+    kind: 'Secret',
+    metadata: {
+      name: secretName,
+      namespace,
+    },
+    stringData: secretStringData,
+  });
+
+  const deleteCredentials = () =>
+    cy.exec(`oc delete secret ${shQuote(secretName)} -n ${shQuote(namespace)} --ignore-not-found`, {
+      failOnNonZeroExit: false,
+      log: false,
+    });
+
+  const container: Record<string, unknown> = {
+    name: podName,
+    image: awsCliImage,
+    args: awsCliArgs,
+    envFrom: [{ secretRef: { name: secretName } }],
+    securityContext: {
+      runAsUser: 1001,
+      runAsGroup: 1001,
+      runAsNonRoot: true,
+      allowPrivilegeEscalation: false,
+      seccompProfile: { type: 'RuntimeDefault' },
+      capabilities: { drop: ['ALL'] },
+    },
+  };
+  if (caBundle) {
+    container.env = [{ name: 'AWS_CA_BUNDLE', value: S3_CA_PATH }];
+    container.volumeMounts = [{ name: 's3-ca', mountPath: S3_CA_MOUNT_DIR, readOnly: true }];
+  }
+
+  // `--overrides` replaces `spec.containers` wholesale, so it must carry image and args.
+  const podOverrides = JSON.stringify({
+    spec: {
+      containers: [container],
+      ...(caBundle
+        ? {
+            volumes: [
+              {
+                name: 's3-ca',
+                secret: {
+                  secretName,
+                  items: [{ key: S3_CA_SECRET_KEY, path: S3_CA_FILE }],
+                },
+              },
+            ],
+          }
+        : {}),
+    },
+  });
+
+  return applyOpenShiftYaml(secretManifest).then(() => {
+    // failOnNonZeroExit must be false so Cypress still runs Secret cleanup after a
+    // non-zero oc run. Re-throw after deletion when the caller asked to fail.
+    return cy
+      .exec(
+        `oc run ${shQuote(podName)} -n ${shQuote(namespace)} ` +
+          `--image=${shQuote(awsCliImage)} ` +
+          `--restart=Never --rm --attach --tty=false ` +
+          `--overrides=${shQuote(podOverrides)}`,
+        { failOnNonZeroExit: false, log: false, timeout },
+      )
+      .then((result) =>
+        deleteCredentials().then(() => {
+          if (result.exitCode === 0) {
+            return cy.wrap(result, { log: false });
+          }
+          const maskedStderr = maskSensitiveInfo(result.stderr);
+          if (failOnNonZeroExit) {
+            throw new Error(
+              `AWS CLI pod ${podName} exited with code ${result.exitCode}: ${maskedStderr}`,
+            );
+          }
+          cy.log(
+            `WARNING: AWS CLI pod ${podName} exited with code ${result.exitCode}; ` +
+              `S3 objects may have been left behind: ${maskedStderr}`,
+          );
+          return cy.wrap(result, { log: false });
+        }),
+      );
+  });
+};
 
 /**
  * Delete S3 objects whose keys match a given prefix pattern.
@@ -53,22 +195,26 @@ export const deleteS3TestFiles = (
     );
   }
 
-  const bucketConfig = AWS_BUCKETS[bucketKey];
+  const bucketConfig = getAwsPipelines()[bucketKey];
   const podName = `s3-cleanup-${Date.now()}`;
 
-  cy.exec(
-    `oc run ${podName} -n ${namespace} ` +
-      `--image=amazon/aws-cli:latest ` +
-      `--restart=Never --rm --attach ` +
-      `--env=AWS_ACCESS_KEY_ID=${shQuote(AWS_BUCKETS.AWS_ACCESS_KEY_ID)} ` +
-      `--env=AWS_SECRET_ACCESS_KEY=${shQuote(AWS_BUCKETS.AWS_SECRET_ACCESS_KEY)} ` +
-      `--env=AWS_DEFAULT_REGION=${shQuote(bucketConfig.REGION)} ` +
-      `${restrictedSecurityContextArgs(podName)} ` +
-      `-- s3 rm ${shQuote(`s3://${bucketConfig.NAME}/`)} --recursive ` +
-      `--endpoint-url ${shQuote(bucketConfig.ENDPOINT)} ` +
-      `--exclude '*' --include '${prefix}'`,
-    { failOnNonZeroExit: false, log: false, timeout: 120000 },
-  );
+  runAwsCliInCluster({
+    namespace,
+    podName,
+    region: bucketConfig.REGION,
+    awsCliArgs: [
+      's3',
+      'rm',
+      `s3://${bucketConfig.NAME}/`,
+      '--recursive',
+      '--endpoint-url',
+      bucketConfig.ENDPOINT,
+      '--exclude',
+      '*',
+      '--include',
+      prefix,
+    ],
+  });
 };
 
 const assertValidNamespace = (namespace: string): void => {
@@ -79,25 +225,10 @@ const assertValidNamespace = (namespace: string): void => {
   }
 };
 
-/** Prefer live Cypress.env — module-level Cypress.env can be empty at import. */
-const getAwsPipelines = (): AWSS3Buckets =>
-  (Cypress.env('AWS_PIPELINES') as AWSS3Buckets | undefined) ?? AWS_BUCKETS;
-
-const requireBucket1 = (): AWSS3Buckets => {
-  const buckets = getAwsPipelines();
-  if (!buckets.BUCKET_1.NAME) {
-    throw new Error(
-      'AWS_PIPELINES.BUCKET_1.NAME is empty. Export CY_TEST_CONFIG to packages/cypress/test-variables.yml (S3.BUCKET_1) before running E2E.',
-    );
-  }
-  return buckets;
-};
-
-const endpointArg = (endpoint: string): string =>
-  endpoint ? `--endpoint-url ${shQuote(endpoint)}` : '';
+const endpointArgs = (endpoint: string): string[] => (endpoint ? ['--endpoint-url', endpoint] : []);
 
 /**
- * Creates an empty S3 prefix for the namespace-scoped Feast registry.
+ * Prepares the S3 location for the namespace-scoped Feast registry.
  *
  * Path: `s3://<bucket>/feast-test/<namespace>/credit_scoring_local/`
  *
@@ -111,32 +242,28 @@ const endpointArg = (endpoint: string): string =>
 export const createRegistryStep = (namespace: string): void => {
   assertValidNamespace(namespace);
 
-  const buckets = requireBucket1();
-  const bucketConfig = buckets.BUCKET_1;
+  const config = getFeastS3Config();
   const podName = `feast-s3-create-${Date.now()}`;
   const prefixKey = `feast-test/${namespace}/credit_scoring_local/`;
 
-  cy.step(`Create Feast registry folder: s3://${bucketConfig.NAME}/${prefixKey}`);
-  cy.exec(
-    `oc run ${podName} -n ${namespace} ` +
-      `--image=amazon/aws-cli:latest ` +
-      `--restart=Never --rm --attach --tty=false ` +
-      `--env=AWS_ACCESS_KEY_ID=${shQuote(buckets.AWS_ACCESS_KEY_ID)} ` +
-      `--env=AWS_SECRET_ACCESS_KEY=${shQuote(buckets.AWS_SECRET_ACCESS_KEY)} ` +
-      `--env=AWS_DEFAULT_REGION=${shQuote(bucketConfig.REGION)} ` +
-      `${restrictedSecurityContextArgs(podName)} ` +
-      `-- s3api put-object --bucket ${shQuote(bucketConfig.NAME)} --key ${shQuote(prefixKey)} ` +
-      `${endpointArg(bucketConfig.ENDPOINT)}`,
-    { failOnNonZeroExit: false, log: false, timeout: 120000 },
-  ).then((result) => {
-    if (result.exitCode !== 0) {
-      throw new Error(
-        `Failed to create Feast registry folder s3://${bucketConfig.NAME}/${prefixKey}: ${
-          result.stderr || result.stdout
-        }`,
-      );
-    }
-    cy.log(`Created Feast registry folder s3://${bucketConfig.NAME}/${prefixKey}`);
+  cy.step(`Create Feast registry folder: s3://${config.bucket}/${prefixKey}`);
+  runAwsCliInCluster({
+    namespace,
+    podName,
+    region: config.region,
+    awsCliArgs: [
+      's3api',
+      'put-object',
+      '--bucket',
+      config.bucket,
+      '--key',
+      prefixKey,
+      ...endpointArgs(config.endpoint),
+    ],
+    failOnNonZeroExit: true,
+    timeout: FEAST_REGISTRY_CREATE_TIMEOUT_MS,
+  }).then(() => {
+    cy.log(`Created Feast registry folder s3://${config.bucket}/${prefixKey}`);
   });
 };
 
@@ -161,15 +288,10 @@ export const deleteFeastRegistryFiles = (namespace: string): void => {
   const podName = `feast-s3-cleanup-${Date.now()}`;
   const s3Path = `s3://${bucketConfig.NAME}/feast-test/${namespace}/`;
 
-  cy.exec(
-    `oc run ${podName} -n ${namespace} ` +
-      `--image=amazon/aws-cli:latest ` +
-      `--restart=Never --rm --attach --tty=false ` +
-      `--env=AWS_ACCESS_KEY_ID=${shQuote(buckets.AWS_ACCESS_KEY_ID)} ` +
-      `--env=AWS_SECRET_ACCESS_KEY=${shQuote(buckets.AWS_SECRET_ACCESS_KEY)} ` +
-      `--env=AWS_DEFAULT_REGION=${shQuote(bucketConfig.REGION)} ` +
-      `${restrictedSecurityContextArgs(podName)} ` +
-      `-- s3 rm ${shQuote(s3Path)} --recursive ${endpointArg(bucketConfig.ENDPOINT)}`,
-    { failOnNonZeroExit: false, log: false, timeout: 120000 },
-  );
+  runAwsCliInCluster({
+    namespace,
+    podName,
+    region: bucketConfig.REGION,
+    awsCliArgs: ['s3', 'rm', s3Path, '--recursive', ...endpointArgs(bucketConfig.ENDPOINT)],
+  });
 };
