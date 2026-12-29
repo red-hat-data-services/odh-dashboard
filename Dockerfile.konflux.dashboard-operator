@@ -19,7 +19,7 @@ RUN CGO_ENABLED=1 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -
     -ldflags="-s -w -X 'github.com/opendatahub-io/odh-dashboard/dashboard-operator/internal/controller.Version=${OPERATOR_VERSION}'" \
     -tags strictfipsruntime -o /tmp/manager ./cmd/manager
 
-FROM registry.redhat.io/ubi9/ubi-minimal-pqc:9.9@sha256:26454815ccdf6b0afb8d456e9cc5ff24c07fa6bb5e928459d75b551a5015e2f3
+FROM registry.redhat.io/ubi9/ubi-minimal-pqc:9.9@sha256:61a3ca2522f175febb87ad1845329089cd922fc0034cebb43b957d591deef3fd
 
 WORKDIR /
 
