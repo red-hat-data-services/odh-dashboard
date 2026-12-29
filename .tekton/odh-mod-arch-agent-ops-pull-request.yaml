@@ -58,6 +58,8 @@ spec:
     value: "false"
   - name: additional-build-secret
     value: "rhel-ai-private-index-auth"
+  - name: rhoai-version
+    value: "3.6.0"
   pipelineRef:
     resolver: git
     params:

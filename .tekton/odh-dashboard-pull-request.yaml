@@ -59,6 +59,8 @@ spec:
     value: true
   - name: enable-slack-failure-notification
     value: "false"
+  - name: rhoai-version
+    value: "3.6.0"
   pipelineRef:
     resolver: git
     params:
