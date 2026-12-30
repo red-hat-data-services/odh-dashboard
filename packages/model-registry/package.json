@@ -32,7 +32,9 @@
     "branch": "main",
     "src": "clients/ui",
     "target": "upstream",
-    "commit": "57ddb42869523a09b27c41253a8681b9a885086b"
+    "commit": "57ddb42869523a09b27c41253a8681b9a885086b",
+    "syncBase": "57ddb42869523a09b27c41253a8681b9a885086b",
+    "syncTarget": "63f3f0b678fc87b4b1e39f7f51418d828cefe672"
   },
   "module-federation": {
     "name": "modelRegistry",
