@@ -8,16 +8,17 @@ ARG UI_SOURCE_CODE=./packages/${MODULE_NAME}/frontend
 ARG BFF_SOURCE_CODE=./packages/${MODULE_NAME}/bff
 
 # Set the base images for the build stages
-ARG NODE_BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:725e9d5583afe04d958a41ae8177b031122ba0a45abd3a50a837d98ed26d3098
+ARG NODE_BASE_IMAGE=registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:94d781604e6cfb261746b88d495f03b2641ce9b55af95a2f90814f0575ccc3fe
 ARG GOLANG_BASE_IMAGE=registry.access.redhat.com/ubi9/go-toolset:1.26@sha256:0e3894cea4fc077084245e8aa2befc8a7d91a4f60fbf850f0b5b555cbe62ee26
-ARG DISTROLESS_BASE_IMAGE=registry.redhat.io/ubi9/ubi-minimal-pqc:9.9@sha256:26454815ccdf6b0afb8d456e9cc5ff24c07fa6bb5e928459d75b551a5015e2f3
+ARG DISTROLESS_BASE_IMAGE=registry.redhat.io/ubi9/ubi-minimal-pqc:9.9@sha256:61a3ca2522f175febb87ad1845329089cd922fc0034cebb43b957d591deef3fd
 
 # UI build stage
 FROM ${NODE_BASE_IMAGE} AS ui-builder
 
 ARG UI_SOURCE_CODE
 ARG MODULE_NAME
-ARG DEPLOYMENT_MODE
+ARG DEPLOYMENT_MODE=federated
+ENV DEPLOYMENT_MODE=${DEPLOYMENT_MODE}
 ARG PLATFORM_MODE
 
 WORKDIR /usr/src/workspace
@@ -25,11 +26,19 @@ WORKDIR /usr/src/workspace
 # Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
 COPY --chown=default:root prefetch/pnpm/package.json prefetch/pnpm/package-lock.json ./prefetch/pnpm/
 
-### Workspace setup
-# Copy root workspace manifest and lockfile for pnpm workspace resolution
-# Hermeto rewrites .npmrc to point pnpm at its prefetched, offline tarball mirror.
-COPY --chown=default:root package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+# Change file ownership to the assemble user
+USER default
+
+ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
+RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
+    && test "$(pnpm --version)" = "11.22.0" # NOSONAR
+
+# Fill the pnpm store from Hermeto before copying source so source edits reuse this layer.
+COPY --chown=default:root pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY --chown=default:root patches ./patches/
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
+
+COPY --chown=default:root package.json ./
 # Copy the frontend workspace manifest so its dependencies can be resolved if referenced
 COPY --chown=default:root frontend/package.json ./frontend/
 # Copy required shared workspace packages needed for module builds
@@ -49,15 +58,7 @@ COPY --chown=default:root scripts/ ./scripts/
 # Copy the specific module source code
 COPY --chown=default:root ${UI_SOURCE_CODE} ./${UI_SOURCE_CODE}
 
-# Change file ownership to the assemble user
-USER default
-
-# Install pnpm and workspace dependencies. Lifecycle scripts are restricted by
-# pnpm-workspace.yaml allowBuilds; Cypress binary installation is disabled explicitly.
-# Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
-ENV PATH="/usr/src/workspace/prefetch/pnpm/node_modules/.bin:${PATH}"
-RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
-    && test "$(pnpm --version)" = "11.22.0" # NOSONAR
+# Lifecycle scripts run during install according to pnpm-workspace.yaml allowBuilds.
 RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --offline # NOSONAR
 
 # Build the module

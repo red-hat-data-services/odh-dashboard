@@ -1,29 +1,35 @@
 # Build arguments
 ARG SOURCE_CODE=.
 
-FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:725e9d5583afe04d958a41ae8177b031122ba0a45abd3a50a837d98ed26d3098 AS builder
+FROM registry.access.redhat.com/ubi9/nodejs-22:9.9@sha256:94d781604e6cfb261746b88d495f03b2641ce9b55af95a2f90814f0575ccc3fe AS builder
 
 ## Build args to be used at this step
 ARG SOURCE_CODE
 
 WORKDIR /usr/src/app
 
-## Copying in source code
-COPY --chown=default:root ${SOURCE_CODE} /usr/src/app
+# Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
+COPY --chown=default:root ${SOURCE_CODE}/prefetch/pnpm/package.json ${SOURCE_CODE}/prefetch/pnpm/package-lock.json ./prefetch/pnpm/
 
 # Change file ownership to the assemble user
 USER default
 
-# Lifecycle scripts are restricted by pnpm-workspace.yaml allowBuilds; Cypress
-# binary installation is disabled explicitly.
-# Install the pinned pnpm CLI from the npm-prefetched bootstrap package.
 ENV PATH="/usr/src/app/prefetch/pnpm/node_modules/.bin:${PATH}"
 RUN npm ci --prefix ./prefetch/pnpm --prefer-offline --ignore-scripts --no-audit --no-fund --no-progress \
     && test "$(pnpm --version)" = "11.22.0" # NOSONAR
+
+# Fill the pnpm store from Hermeto before copying source so source edits reuse this layer.
+COPY --chown=default:root ${SOURCE_CODE}/pnpm-lock.yaml ${SOURCE_CODE}/pnpm-workspace.yaml ${SOURCE_CODE}/.npmrc ./
+COPY --chown=default:root ${SOURCE_CODE}/patches ./patches/
+RUN CYPRESS_INSTALL_BINARY=0 pnpm fetch --prefer-offline --ignore-scripts && rm -rf node_modules
+
+COPY --chown=default:root ${SOURCE_CODE} /usr/src/app
+
 RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile --offline # NOSONAR
 
 ENV TURBO_TELEMETRY_DISABLED=1
-ENV NODE_OPTIONS=--max-old-space-size=8192
+ARG NODE_MAX_OLD_SPACE_SIZE=8192
+ENV NODE_OPTIONS=--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}
 
 # Set Red Hat Openshift AI logo and links
 ENV ODH_LOGO=../images/rhoai-logo.svg
@@ -41,7 +47,7 @@ RUN pnpm run build
 USER 0
 RUN update-crypto-policies --set DEFAULT:PQ --no-reload
 
-FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:9.9@sha256:7b77f15ae9deef1b36e0fc35c2b163dd46feca278863243a25b8a1a3a72a2248 AS runtime
+FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:9.9@sha256:3e217273d6b7233367050523e5ef41c418ccd887c7d9fe4d5e521eac6e8df941 AS runtime
 
 COPY --from=builder /etc/crypto-policies /etc/crypto-policies
 
