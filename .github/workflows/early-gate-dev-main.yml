@@ -1,0 +1,91 @@
+name: Early gate — dev to main promotion
+
+# RHAI-151893: create/refresh the RHDS dev -> main promotion PR, apply the
+# early-gate label, wait for the PR's Konflux builds, then post /early-gate-build.
+# The gate artifact is consumed by candidate-promotion-from-early-gate.yml.
+
+on:
+  # Weekdays at 01:00 UTC. Dublin is UTC+0 in winter and UTC+1 in summer, so
+  # this is 01:00 Irish time now and 02:00 once Irish Summer Time starts.
+  schedule:
+    - cron: '0 1 * * 1-5'
+  # Pre-merge validation: a same-repo PR touching these files runs the planner
+  # in dry-run mode, exercising the App credentials and branch rules before the
+  # workflow reaches the default branch. Fork PRs are skipped: GitHub does not
+  # pass repository secrets to them.
+  pull_request:
+    paths:
+      - .github/workflows/early-gate-dev-main.yml
+      - .github/scripts/early-gate-pr-orchestrator.js
+      - .github/scripts/early-gate-artifact.js
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report the plan without creating a PR or posting the gate trigger
+        type: boolean
+        default: true
+      sync_dev_from_main:
+        description: Merge main into dev first when dev is behind (writes a merge commit to dev)
+        type: boolean
+        default: false
+      force:
+        description: Re-run the gate even if it already passed or is running for the head sha
+        type: boolean
+        default: false
+      pr_title:
+        description: Optional PR title override
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: early-gate-dev-main
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Create promotion PR and trigger early gate
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Check out automation scripts
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # RHAI-152046: write operations run as the rhoai-dashboard-sync-main App,
+      # not as GITHUB_TOKEN. PRs opened with GITHUB_TOKEN do not start checks.
+      - name: Mint promotion app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PROMOTION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
+
+      - name: Plan, create PR, wait for Konflux, trigger gate
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_SYNC_DEV_FROM_MAIN: ${{ inputs.sync_dev_from_main }}
+          PR_TITLE: ${{ inputs.pr_title }}
+          PROMOTION_SOURCE_BRANCH: ${{ vars.PROMOTION_SOURCE_BRANCH || 'dev' }}
+          PROMOTION_TARGET_BRANCH: ${{ vars.PROMOTION_TARGET_BRANCH || 'main' }}
+          EARLY_GATE_LABEL: ${{ vars.EARLY_GATE_LABEL || 'early-gate' }}
+          KONFLUX_CHECK_PATTERN: ${{ vars.KONFLUX_CHECK_PATTERN || 'konflux' }}
+          KONFLUX_WAIT_MINUTES: ${{ vars.KONFLUX_WAIT_MINUTES || '60' }}
+          KONFLUX_GRACE_MINUTES: ${{ vars.KONFLUX_GRACE_MINUTES || '15' }}
+          PROMOTION_GATE_TOKEN: ${{ secrets.PROMOTION_GATE_TOKEN }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { run } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/early-gate-pr-orchestrator.js`);
+            const gateToken = process.env.PROMOTION_GATE_TOKEN;
+            const commentGithub = gateToken ? github.getOctokit(gateToken) : undefined;
+            await run({ github, context, core, commentGithub });

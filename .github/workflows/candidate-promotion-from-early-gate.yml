@@ -1,0 +1,219 @@
+name: Candidate promotion from early gate
+
+# RHAI-151895: consume the early-gate FBC artifact from the RHDS dev -> main PR
+# and trigger components/dashboard/candidate-promotion.
+#
+# Runs from the default branch on every gate completion comment. The gate bot is
+# rhods-ci-bot; the workflow ignores every other commenter so its own receipt
+# comments cannot re-trigger it.
+
+on:
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Promotion PR number to evaluate
+        type: number
+        required: true
+      dry_run:
+        description: Parse and validate the artifact without calling Jenkins
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+concurrency:
+  group: candidate-promotion-${{ github.repository }}-${{ github.event.issue.number || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    name: Resolve artifact and trigger Jenkins
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request != null &&
+       github.event.comment.user.login == 'rhods-ci-bot' &&
+       contains(github.event.comment.body, 'early-gate-build-complete'))
+    # Jenkins is internal-only, so this must run on a self-hosted runner with
+    # network reachability. The base URL comes from the JENKINS_URL variable.
+    runs-on: [self-hosted, itup]
+    timeout-minutes: 20
+    steps:
+      # Referencing the secret makes the runner mask that value in this job's
+      # log, including the proxy banner the runner prints at job setup.
+      - name: Register runner proxy URL for log redaction
+        env:
+          RUNNER_PROXY_MASK: ${{ secrets.ITUP_PROXY_URL }}
+        run: test -n "$RUNNER_PROXY_MASK"
+
+      # actions/checkout cannot clean its workspace on the itup runners; the
+      # failure surfaces as a bogus "Removing auth" git error. Fetch the scripts
+      # through the contents API instead, the way cypress-e2e-test.yml does.
+      - name: Fetch automation scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCRIPT_REF: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          dest="${GITHUB_WORKSPACE}/.github/scripts"
+          mkdir -p "$dest"
+          for name in early-gate-artifact.js candidate-promotion-marker.js trigger-candidate-promotion.sh; do
+            code="$(curl -sS -L --proto '=https' --proto-redir '=https' \
+              -o "${dest}/${name}" -w '%{http_code}' \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github.raw" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/${name}?ref=${SCRIPT_REF}")"
+            if [ "$code" != "200" ]; then
+              echo "failed to fetch ${name} (HTTP ${code})"
+              exit 1
+            fi
+          done
+
+      - name: Resolve gate artifact
+        id: resolve
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          PROMOTION_SOURCE_BRANCH: ${{ vars.PROMOTION_SOURCE_BRANCH || 'dev' }}
+          PROMOTION_TARGET_BRANCH: ${{ vars.PROMOTION_TARGET_BRANCH || 'main' }}
+          REQUIRE_LABEL: ${{ vars.CANDIDATE_PROMOTION_LABEL || '' }}
+        with:
+          script: |
+            const path = `${process.env.GITHUB_WORKSPACE}/.github/scripts/early-gate-artifact.js`;
+            const { GATE_BOT_LOGIN, isPromotable, parseEarlyGateComment } = require(path);
+            const { hasActiveMarker } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/candidate-promotion-marker.js`);
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const source = process.env.PROMOTION_SOURCE_BRANCH;
+            const target = process.env.PROMOTION_TARGET_BRANCH;
+            const dryRun = String(process.env.INPUT_DRY_RUN || 'false').toLowerCase() === 'true';
+            const prNumber = Number(context.payload.issue?.number || process.env.INPUT_PR_NUMBER);
+
+            const skip = async (reason) => {
+              core.info(`skip: ${reason}`);
+              core.setOutput('should_trigger', 'false');
+              core.setOutput('reason', reason);
+              await core.summary.addHeading('Candidate promotion — skipped', 2).addRaw(reason, true).write();
+            };
+
+            if (!prNumber) return skip('no pull request number in the event or inputs');
+
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+            if (pr.state !== 'open') return skip(`PR #${prNumber} is ${pr.state}`);
+            if (pr.base.ref !== target) return skip(`PR #${prNumber} targets ${pr.base.ref}, not ${target}`);
+            if (pr.head.ref !== source) return skip(`PR #${prNumber} head is ${pr.head.ref}, not ${source}`);
+            // The dev branch must live in this repository. A fork PR can also
+            // have a head branch called dev, and would otherwise satisfy the
+            // branch checks and be promoted.
+            if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+              return skip(`PR #${prNumber} head is ${pr.head.repo.full_name}, not ${owner}/${repo}`);
+            }
+
+            const requiredLabel = process.env.REQUIRE_LABEL || '';
+            if (requiredLabel && !pr.labels.some((label) => label.name === requiredLabel)) {
+              return skip(`PR #${prNumber} is missing the ${requiredLabel} label`);
+            }
+
+            const sha = pr.head.sha;
+            core.setOutput('pr_number', String(prNumber));
+            core.setOutput('head_sha', sha);
+            const correlationId = `rhai-151895-pr${prNumber}-${sha.slice(0, 12)}`;
+            core.setOutput('correlation_id', correlationId);
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: prNumber, per_page: 100,
+            });
+            const completed = comments
+              .filter((comment) => comment.user && comment.user.login === GATE_BOT_LOGIN)
+              .map((comment) => ({ comment, parsed: parseEarlyGateComment(comment.body) }))
+              .filter((entry) => entry.parsed.present);
+            const forHead = completed.filter((entry) => entry.parsed.gateCommit === sha);
+            const success = [...forHead].reverse().find((entry) => entry.parsed.kind === 'success');
+
+            if (!success) {
+              const latest = forHead[forHead.length - 1];
+              const verdict = latest
+                ? isPromotable(latest.parsed, sha)
+                : { reason: `no completed gate comment for head ${sha.slice(0, 12)}` };
+              return skip(verdict.reason);
+            }
+
+            const verdict = isPromotable(success.parsed, sha);
+            if (!verdict.ok) return skip(verdict.reason);
+
+            const active = hasActiveMarker(comments, sha);
+            if (active.active && !dryRun) return skip(active.reason);
+
+            core.setOutput('ods_build_url', success.parsed.fbcImage);
+            core.setOutput('gate_comment_url', success.comment.html_url);
+            core.setOutput('dashboard_status', success.parsed.dashboard ? success.parsed.dashboard.status : '');
+            core.setOutput('should_trigger', dryRun ? 'false' : 'true');
+            core.setOutput('reason', dryRun ? 'dry run' : verdict.reason);
+
+            await core.summary
+              .addHeading(`Candidate promotion — ${dryRun ? 'dry run' : 'ready'}`, 2)
+              .addTable([
+                [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+                ['PR', `#${prNumber}`],
+                ['Head sha', `\`${sha}\``],
+                ['FBC artifact', `\`${success.parsed.fbcImage}\``],
+                ['odh-dashboard', success.parsed.dashboard.status],
+                ['Correlation id', `\`${correlationId}\``],
+                ['Gate comment', `[link](${success.comment.html_url})`],
+              ])
+              .write();
+
+            if (dryRun) core.info(`dry run: would trigger Jenkins with ${success.parsed.fbcImage}`);
+
+      - name: Mark trigger in progress
+        if: steps.resolve.outputs.should_trigger == 'true'
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          CORRELATION_ID: ${{ steps.resolve.outputs.correlation_id }}
+          ODS_BUILD_URL: ${{ steps.resolve.outputs.ods_build_url }}
+        with:
+          script: |
+            const { recordMarker } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/candidate-promotion-marker.js`);
+            await recordMarker({ github, context, core, state: 'pending' });
+
+      - name: Trigger candidate promotion
+        id: trigger
+        if: steps.resolve.outputs.should_trigger == 'true'
+        env:
+          ODS_BUILD_URL: ${{ steps.resolve.outputs.ods_build_url }}
+          CORRELATION_ID: ${{ steps.resolve.outputs.correlation_id }}
+          # Secret, not variable: repository variables are echoed into the log.
+          JENKINS_URL: ${{ secrets.JENKINS_URL }}
+          JENKINS_JOB: ${{ vars.JENKINS_CANDIDATE_PROMOTION_JOB || 'components/dashboard/candidate-promotion' }}
+          JENKINS_CA_BUNDLE: ${{ vars.JENKINS_CA_BUNDLE }}
+          # The internal CA is not in the runner trust store (curl exit 60), so
+          # verification is skipped for this internal-only endpoint unless the
+          # bundle above is set.
+          JENKINS_CURL_INSECURE: ${{ vars.JENKINS_CURL_INSECURE || '1' }}
+          JENKINS_USER: ${{ secrets.JENKINS_USER }}
+          JENKINS_API_TOKEN: ${{ secrets.JENKINS_API_TOKEN }}
+          JENKINS_TRIGGER_TOKEN: ${{ secrets.JENKINS_TRIGGER_TOKEN }}
+        run: bash .github/scripts/trigger-candidate-promotion.sh
+
+      - name: Record trigger result
+        if: always() && steps.resolve.outputs.should_trigger == 'true'
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          CORRELATION_ID: ${{ steps.resolve.outputs.correlation_id }}
+          ODS_BUILD_URL: ${{ steps.resolve.outputs.ods_build_url }}
+          TRIGGER_OUTCOME: ${{ steps.trigger.outcome }}
+        with:
+          script: |
+            const { recordMarker } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/candidate-promotion-marker.js`);
+            const state = process.env.TRIGGER_OUTCOME === 'success' ? 'queued' : 'failed';
+            await recordMarker({ github, context, core, state });
