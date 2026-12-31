@@ -15,7 +15,6 @@ metadata:
     # annotation evaluated on that path. (The CEL `event` variable is the trigger
     # *target*, which PaC hardcodes to "pull_request" for issue_comment events, so
     # `event == "issue_comment"` could never be true either.)
-    pipelinesascode.tekton.dev/on-event: "[issue_comment]"
     pipelinesascode.tekton.dev/on-comment: "(?m)^/early-gate-test$"
   labels:
     appstudio.openshift.io/application: gated-artifacts-promoter
