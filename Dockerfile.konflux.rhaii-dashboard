@@ -89,6 +89,7 @@ WORKDIR /
 COPY --from=bff-builder /tmp/bff ./bff
 COPY --from=bff-builder /usr/src/app/openapi/ ./openapi/
 COPY --from=ui-builder /usr/src/workspace/distributions/rhaii/public ./static/
+
 USER 65532:65532
 
 EXPOSE 8443
